@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 67,
-  "updatedAt": "2026-11-20T22:25:37.031Z",
+  "catalogVersion": 68,
+  "updatedAt": "2026-11-28T21:36:00.000Z",
   "updatedBy": "OscarD0823",
   "boxTargetPoints": 1000,
   "eventTiming": {
@@ -685,17 +685,17 @@
       "cycleConfirmed": true,
       "description": "S5 · Movimientos Resonantes y Guerra del Eco.",
       "information": {
-        "sourceUrl": "https://www.oncehuman.game/news/update/20261118/40780_1319892.html",
+        "sourceUrl": "https://www.oncehuman.game/news/devBlog/20261127/40781_1321258.html",
         "es": [
-          "Movimientos Resonantes: activa la Campana del Eco y completa tu partitura personal en Deleite, Ira, Lamento o Terror. Registra 1 punto por recompensa.",
-          "La guerra del Eco: hasta cuatro jugadores en Normal o Difícil. El portal aparece 15 minutos después de que empieza la Rueda. Dentro de la instancia tienes 20 minutos para derrotar a El Eco. Registra 1 punto por recompensa en cualquiera de las dos dificultades.",
+          "Movimientos Resonantes: activa la Campana del Eco y completa tu partitura personal en Deleite, Ira, Lamento o Terror. A partir del mantenimiento del 2 de diciembre (PT), estarán siempre disponibles. Normal: 1 caja de módulos rítmicos de nivel Maestro, sin avance en la garantía legendaria. Difícil: 1 caja de nivel Pesadilla, que sí cuenta para la garantía. Registra 1 punto por recompensa.",
+          "La guerra del Eco: hasta cuatro jugadores en Normal o Difícil. A partir del mantenimiento del 2 de diciembre (PT), la ventana de acceso pasa de 15 a 30 minutos por ronda. No se ha confirmado a qué minuto de la Rueda abrirá el portal con las nuevas reglas. Dentro de la instancia tienes 20 minutos para derrotar a El Eco. Registra 1 punto por recompensa en cualquiera de las dos dificultades.",
           "Polvo disonante abre cajas de resonancia; estas entregan Ritmo divino para canjear en la tienda.",
           "Incluye mundos visionales de Islas del Abismo; excluye Manibus Novato.",
           "Canjea las monedas de Gravedad antes del cierre de su tienda el 2 de diciembre (PT)."
         ],
         "en": [
-          "Resonant Movements: ring the Echo Bell and complete your own score in Delight, Wrath, Lament, or Terror. Record 1 point per reward.",
-          "The Echo War: up to four players in Basic or Hard. The portal appears 15 minutes into the event. You have 20 minutes to defeat The Echo inside the instance. Record 1 point per reward on either difficulty.",
+          "Resonant Movements: ring the Echo Bell and complete your own score in Delight, Wrath, Lament, or Terror. From the December 2 maintenance (PT), movements are always available. Basic: 1 Master Rhythm Mod Crate, which does not count toward the Legendary Mod Crate guarantee. Hard: 1 Nightmare Rhythm Mod Crate, which does count. Record 1 point per reward.",
+          "The Echo War: up to four players in Basic or Hard. From the December 2 maintenance (PT), the entry window expands from 15 to 30 minutes per round. The portal’s opening minute within the wheel round under the new rules has not been confirmed. You have 20 minutes to defeat The Echo inside the instance. Record 1 point per reward on either difficulty.",
           "Dissonant Dust opens Resonance Boxes; these award Divine Rhythm for the shop.",
           "Includes Isles of Abyss Vision worlds; excludes Manibus Novice.",
           "Redeem Gravity currencies before its shop closes on December 2 (PT)."
