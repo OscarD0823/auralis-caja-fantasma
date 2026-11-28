@@ -16,7 +16,7 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.34.0 · Selector de personaje y ayuda del Eco.** Personajes, Módulos y Caja comparten la selección. La ayuda de Resonancia discordante se actualiza automáticamente al comenzar el mantenimiento del 2 de diciembre. [Qué cambió](docs/versiones/NOTAS-VERSION-1.34.0.md) · [Historial de versiones](docs/versiones/).
+**1.35.0 · Personajes en puntos y formas de puntero.** Cambia el personaje junto al total de puntos en Caja. El puntero tiene seis formas con vista previa y color personalizable en Windows y Android. [Qué cambió](docs/versiones/NOTAS-VERSION-1.35.0.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 

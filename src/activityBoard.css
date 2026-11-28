@@ -4,6 +4,10 @@
 .progress-page > .hero-grid { grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; margin-bottom: 16px; }
 .progress-page .progress-hero { min-height: 174px; padding: 16px 20px; }
 .progress-page .hero-copy { width: calc(100% - 112px); }
+.points-character-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 11px; }
+.points-character-controls .character-selector > span { color: #d2ebe7; font-weight: 700; }
+.points-character-controls .character-selector select { border-color: #6db1a6; background: #102e39; font-weight: 600; }
+.progress-page > .character-dashboard .character-progress-list { margin-top: 0; }
 .progress-page .hero-copy h2 { margin: 8px 0 5px; font-size: 44px; }
 .progress-page .hero-copy h2 small { font-size: 15px; }
 .progress-page .hero-copy > p { font-size: 11px; line-height: 1.35; }
@@ -143,10 +147,30 @@
 .pointer-controls label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .pointer-controls input[type="color"] { width: 40px; height: 32px; padding: 2px; cursor: pointer; }
 .pointer-controls small { flex: 1 1 220px; color: #a8c1c6; font-size: 11px; }
-.pointer-dot { display: inline-block; width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; box-shadow: 0 0 0 1px #000d; }
+.pointer-shape-field { flex: 1 1 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pointer-shape-field legend { margin-bottom: 6px; color: #d2ebe7; font-size: 12px; }
+.pointer-shape-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 86px), 1fr)); gap: 6px; }
+.pointer-shape-options > button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 50px; padding: 4px; border: 1px solid #3f656b; border-radius: 6px; color: #c1d4d7; background: #081b25; font-size: 11px; line-height: 1.2; cursor: pointer; }
+.pointer-shape-options > button[aria-pressed="true"] { border-color: #87d8c9; color: #edfffa; background: #1a3a44; }
+.pointer-mark { position: relative; display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; pointer-events: none; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000a); }
+.pointer-mark::before, .pointer-mark::after { content: ""; position: absolute; }
+.pointer-mark[data-shape="dot"]::before { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pointer-mark[data-shape="cross"]::before { width: 18px; height: 2px; background: currentColor; }
+.pointer-mark[data-shape="cross"]::after { width: 2px; height: 18px; background: currentColor; }
+.pointer-mark[data-shape="open-cross"]::before {
+  width: 20px;
+  height: 20px;
+  background: linear-gradient(currentColor, currentColor) center top / 2px 6px no-repeat,
+              linear-gradient(currentColor, currentColor) center bottom / 2px 6px no-repeat,
+              linear-gradient(currentColor, currentColor) left center / 6px 2px no-repeat,
+              linear-gradient(currentColor, currentColor) right center / 6px 2px no-repeat;
+}
+.pointer-mark[data-shape="ring"]::before, .pointer-mark[data-shape="ring-dot"]::before { width: 16px; height: 16px; border: 2px solid currentColor; border-radius: 50%; }
+.pointer-mark[data-shape="diamond"]::before { width: 10px; height: 10px; transform: rotate(45deg); background: currentColor; }
+.pointer-mark[data-shape="ring-dot"]::after { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .pointer-surface { display: grid; place-items: center; width: 100vw; height: 100vh; user-select: none; }
 .pointer-surface.editing { cursor: move; }
-.pointer-surface.editing .pointer-dot { box-shadow: 0 0 0 1px #000d, 0 0 0 7px #daf9ff44; }
+.pointer-surface.editing .pointer-mark { border-radius: 50%; outline: 1px solid #daf9ff88; background: #07333e88; }
 .in-app-pointer { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 80; pointer-events: none; }
 .settings-card .voice-error { margin-top: 10px; color: #f3bd9b; }
 .voice-alarm-permission { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }

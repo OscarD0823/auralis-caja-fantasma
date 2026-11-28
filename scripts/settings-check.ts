@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { importState, initialState, loadOverlayPosition, loadState, personalSyncPayload, saveOverlayPosition } from "../src/storage.ts";
-import type { Settings } from "../src/model.ts";
+import { POINTER_SHAPES, type Settings } from "../src/model.ts";
 
 function checkRemovedSettings(settings: Settings) {
   assert.equal(Object.hasOwn(settings, "notificationsEnabled"), false);
@@ -40,7 +40,7 @@ try {
     existing.settings.lastVoiceAlertPhaseStartedAt = occurredAt;
     existing.settings.overlayEnabled = true;
     existing.settings.overlayScale = .5;
-    existing.settings.pointer = { enabled: true, color: "#f0a002" };
+    existing.settings.pointer = { enabled: true, color: "#f0a002", shape: "ring-dot" };
     existing.settings.phoneSyncAddress = "192.168.1.20:47183";
     existing.settings.phoneSyncCode = "123456";
     const legacy = {
@@ -74,11 +74,19 @@ try {
   }
   const old = initialState();
   delete old.settings.pointer;
-  assert.deepEqual(importState(JSON.stringify(old)).settings.pointer, { enabled: false, color: "#54f1b9" });
-  old.settings.pointer = { enabled: true, color: "invalid" };
-  memory.set(storageKey, JSON.stringify(old));
+  assert.deepEqual(importState(JSON.stringify(old)).settings.pointer, { enabled: false, color: "#54f1b9", shape: "dot" });
+  const legacyPointer = { ...old, settings: { ...old.settings, pointer: { enabled: true, color: "#f0a002" } } };
+  assert.deepEqual(importState(JSON.stringify(legacyPointer)).settings.pointer, { enabled: true, color: "#f0a002", shape: "dot" });
+  memory.set(storageKey, JSON.stringify({ ...old, settings: { ...old.settings, pointer: { enabled: true, color: "invalid", shape: "unknown" } } }));
   memory.delete(backupKey);
-  assert.deepEqual(loadState().settings.pointer, { enabled: true, color: "#54f1b9" });
+  assert.deepEqual(loadState().settings.pointer, { enabled: true, color: "#54f1b9", shape: "dot" });
+  for (const shape of POINTER_SHAPES) {
+    const saved = initialState();
+    saved.settings.pointer = { enabled: true, color: "#397abc", shape };
+    memory.set(storageKey, JSON.stringify(saved));
+    assert.deepEqual(loadState().settings.pointer, saved.settings.pointer);
+    assert.deepEqual(importState(JSON.stringify(saved)).settings.pointer, saved.settings.pointer);
+  }
 } finally {
   if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
   else Reflect.deleteProperty(globalThis, "localStorage");

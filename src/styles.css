@@ -158,7 +158,6 @@ main { height: 100vh; overflow-y: auto; scrollbar-color: #26515a transparent; sc
 .page { width: min(1260px, 100%); margin: 0 auto; padding: 28px clamp(24px, 4vw, 58px) 58px; animation: page-in .25s ease both; }
 .panel { border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, rgba(15, 38, 50, .84), rgba(8, 24, 34, .82)); box-shadow: var(--shadow); }
 .character-dashboard { margin-bottom: 12px; padding: 12px; }
-.character-dashboard-top { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
 .character-selector { display: grid; gap: 6px; width: min(290px, 100%); min-width: 0; color: #a7bfc4; font-size: 12px; }
 .character-selector > span { display: flex; align-items: center; gap: 6px; }
 .character-selector svg { color: var(--cyan); }
@@ -1001,7 +1000,7 @@ html.overlay-document, body.overlay-document, body.overlay-document #root { over
   .public-catalog-facts { grid-template-columns: 1fr; }
   .local-sync-heading { flex-direction: column; }
   .local-sync-desktop-grid, .local-sync-mobile-fields { grid-template-columns: 1fr; }
-  .character-dashboard-top, .team-guidance { align-items: stretch; flex-direction: column; }
+  .team-guidance { align-items: stretch; flex-direction: column; }
   .tracking-mode-switch button { flex: 1; justify-content: center; min-height: 44px; }
   .character-selector, .character-manager-tracking > .tracking-mode-switch { width: 100%; }
   .character-profile-tools { grid-template-columns: minmax(0, 1fr); }

@@ -45,6 +45,9 @@ export type OverlayShape = "event" | "rectangle" | "square" | "vertical" | "roun
 export type OverlayCounterStyle = "digital" | "compact" | "ring";
 export type WhaleCounterStyle = OverlayCounterStyle | "beam";
 export type OverlayNameMode = "spanish" | "english" | "custom";
+export const POINTER_SHAPES = ["dot", "cross", "open-cross", "ring", "diamond", "ring-dot"] as const;
+export type PointerShape = typeof POINTER_SHAPES[number];
+export type PointerSettings = { enabled: boolean; color: string; shape: PointerShape };
 
 export type SharedEventTiming = {
   selectedVisionId: string;
@@ -170,7 +173,7 @@ export type Settings = {
   overlayCounterStyle: OverlayCounterStyle;
   overlayNameMode: OverlayNameMode;
   overlayCustomName: string;
-  pointer?: { enabled: boolean; color: string };
+  pointer?: PointerSettings;
   transitionDelayMilliseconds: number;
   /** Valor legado leído al migrar configuraciones de 1.12.0. */
   transitionDelaySeconds?: number;
@@ -231,7 +234,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.34.0";
+export const APP_VERSION = "1.35.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";

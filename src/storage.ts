@@ -1,6 +1,6 @@
 import defaultCatalog from "../catalog/visions.json" with { type: "json" };
-import type { ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
-import { CHARACTER_LIMIT, DEFAULT_CHARACTER_ID, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
+import type { ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
+import { CHARACTER_LIMIT, DEFAULT_CHARACTER_ID, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
 import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
 
@@ -54,10 +54,11 @@ export function hasIntentionalActionDeletions(value: unknown) {
 export type OverlayPosition = { x: number; y: number };
 export type PositionedOverlay = keyof typeof OVERLAY_POSITION_KEYS;
 
-export function pointerSettings(value?: Settings["pointer"]): NonNullable<Settings["pointer"]> {
+export function pointerSettings(value?: Partial<PointerSettings>): PointerSettings {
   return {
     enabled: value?.enabled === true,
     color: typeof value?.color === "string" && /^#[a-f\d]{6}$/i.test(value.color) ? value.color : "#54f1b9",
+    shape: POINTER_SHAPES.find((shape) => shape === value?.shape) ?? "dot",
   };
 }
 

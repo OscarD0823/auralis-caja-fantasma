@@ -63,7 +63,7 @@ import { ShinyModuleMark } from "./GameLogoMark";
 import ConsoleGlyph from "./ConsoleGlyph";
 import { recentConnectedDevices, type DeviceKind } from "./devicePresence";
 import { GRAVITY_EVENT_IMAGE_A, GRAVITY_EVENT_IMAGE_B, LUNAR_EVENT_IMAGE, SYMBIOSIS_EVENT_IMAGE, visionVisualImage, visionVisualTheme } from "./assets";
-import type { Activity, ActivityHistoryRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointRoundRecord, PointRoundTrigger, RewardPhase, Settings, Vision, WhaleCounterStyle } from "./model";
+import type { Activity, ActivityHistoryRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointerShape, PointRoundRecord, PointRoundTrigger, RewardPhase, Settings, Vision, WhaleCounterStyle } from "./model";
 import {
   APP_VERSION,
   ANDROID_APK_URL,
@@ -71,6 +71,7 @@ import {
   AUTHOR_PROFILE_URL,
   CHARACTER_LIMIT,
   DEFAULT_CHARACTER_ID,
+  POINTER_SHAPES,
   REWARD_PHASES,
   REMOTE_CATALOG_URL,
   REPOSITORY_URL,
@@ -112,6 +113,7 @@ import { UI_LANGUAGES, detectUiLanguage, localeForLanguage, translate, type UiLa
 import AppTutorial from "./AppTutorial";
 import ModCollection from "./ModCollection";
 import CharacterSelector from "./CharacterSelector";
+import PointerMark from "./PointerMark";
 import { modRecordCharacterId, updateCharacterMods } from "./modProgress";
 import { loadWebPersonalBackup, readWebStorageStatus, requestPersistentWebStorage, saveWebPersonalBackup, type WebStorageStatus } from "./webStorage";
 import { usePwaInstall } from "./usePwaInstall";
@@ -207,7 +209,17 @@ const TABS: Array<{ id: TabId; es: string; en: string; icon: typeof Box }> = [
   { id: "settings", es: "Configuración", en: "Settings", icon: Settings2 },
 ];
 
+const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = {
+  dot: ["Punto", "Dot"],
+  cross: ["Cruz", "Cross"],
+  "open-cross": ["Mira abierta", "Open crosshair"],
+  ring: ["Aro", "Ring"],
+  diamond: ["Rombo", "Diamond"],
+  "ring-dot": ["Aro con punto", "Ring with dot"],
+};
+
 const CHANGELOG = [
+  { version: "1.35.0", date: "28 de noviembre de 2026", title: "Cambiar personaje en puntos y formas de puntero", items: ["Cambiar personaje aparece junto al total de puntos y permite ir a crear otro perfil.", "El puntero ofrece Punto, Cruz, Mira abierta, Aro, Rombo y Aro con punto en Windows y Android. Cada forma usa tu color elegido."] },
   { version: "1.34.0", date: "28 de noviembre de 2026", title: "Selector de personaje y ayuda del Eco", items: ["Personajes, Módulos y Caja comparten la selección del personaje activo. Al crear uno nuevo queda activo de inmediato.", "La ayuda de Resonancia discordante muestra de forma automática las reglas anunciadas al comenzar el mantenimiento del 2 de diciembre."] },
   { version: "1.33.0", date: "28 de noviembre de 2026", title: "Módulos por personaje", items: ["Elige un personaje desde Módulos para ver sus niveles, intentos y brillantes.", "Tus registros anteriores quedan en el personaje principal. Los respaldos y la sincronización conservan las colecciones de cada personaje."] },
   { version: "1.32.1", date: "20 de noviembre de 2026", title: "Las tres cajas de Manibus juntas", items: ["Las tres cajas están en una sola tarjeta, con botones como los del Laboratorio LEA.", "Elige la dificultad y suma 1 punto por cada caja reclamada. Eventos de crisis de Prismaverso también suma 1 punto por recompensa."] },
@@ -918,6 +930,13 @@ export default function App() {
   const [counterSeconds, setCounterSeconds] = useState(() => String(initialCycleSeconds % 60));
   const [manualHistoryText, setManualHistoryText] = useState("");
   const [newCharacterName, setNewCharacterName] = useState("");
+  const focusNewCharacter = useRef(false);
+  const newCharacterField = useCallback((input: HTMLInputElement | null) => {
+    if (input && focusNewCharacter.current) {
+      focusNewCharacter.current = false;
+      input.focus();
+    }
+  }, []);
   const [shinyCatalogModule, setShinyCatalogModule] = useState<ShinyCatalogModule>();
   const [shinyCatalogError, setShinyCatalogError] = useState("");
   const [shinyCatalogAttempt, setShinyCatalogAttempt] = useState(0);
@@ -1022,6 +1041,9 @@ export default function App() {
       ? { ...current, activeCharacterId: id }
       : current);
   }, [commitState]);
+  const updatePointer = (update: (settings: PointerSettings) => PointerSettings) => {
+    commitState(current => ({ ...current, settings: { ...current.settings, pointer: update(pointerSettings(current.settings.pointer)) } }));
+  };
   const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
     commitState(current => current.characters.some((character) => character.id === activeCharacter.id)
       ? { ...current, shinyMods: updateCharacterMods(current.shinyMods, activeCharacter.id, update) }
@@ -2142,7 +2164,7 @@ export default function App() {
   return (
     <div className="app-shell" data-event={cycle.phase === "active" ? visionVisualTheme(selectedVision) : "neutral"}>
       {browserOverlay.portal}
-      {IS_ANDROID && pointer.enabled && <span className="pointer-dot in-app-pointer" style={{ backgroundColor: pointer.color }} aria-hidden="true" />}
+      {IS_ANDROID && pointer.enabled && !homeOverlayConfigOpen && <PointerMark shape={pointer.shape} color={pointer.color} className="in-app-pointer" />}
       <input ref={importRef} hidden type="file" accept="application/json,.json" onChange={(event) => void onImport(event.target.files?.[0])} />
       <AppUpdater language={language} beforeInstall={async () => {
         if (isTauri() && !restoreReadyRef.current) throw new Error("El respaldo inicial todavía se está recuperando. Intenta actualizar de nuevo.");
@@ -2235,15 +2257,17 @@ export default function App() {
 
         {tab === "progress" && (
           <section className="page progress-page">
-            {state.characters.length > 1 && <article className="character-dashboard panel">
-              <div className="character-dashboard-top">{characterPicker}{trackingModes}</div>
-              {teamSettings}
-            </article>}
-
             <div className="hero-grid">
               <article className="progress-hero panel">
                 <div className="hero-copy">
-                  <span className="eyebrow"><Sparkles size={14} /> {isTeamMode ? tx("CONTEO DE EQUIPO", "TEAM COUNT") : `${tx("INTENTO", "ATTEMPT")} · ${activeCharacter.name}`}</span>
+                  <div className="points-character-controls">
+                    <CharacterSelector characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectCharacter} label={tx("Cambiar personaje", "Switch character")} onCreateCharacter={state.characters.length < CHARACTER_LIMIT ? () => {
+                      focusNewCharacter.current = true;
+                      setTab("characters");
+                    } : undefined} />
+                    {trackingModes}
+                  </div>
+                  <span className="eyebrow"><Sparkles size={14} /> {isTeamMode ? tx("CONTEO DE EQUIPO", "TEAM COUNT") : tx("INTENTO ACTUAL", "CURRENT ATTEMPT")}</span>
                   <h2>{currentPoints}<small> / {target} {tx("puntos", "points")}</small></h2>
                   <p>{isTeamMode ? `${currentClaims} ${english ? (currentClaims === 1 ? "shared reward" : "shared rewards") : (currentClaims === 1 ? "recompensa compartida" : "recompensas compartidas")}. ${tx("Se suman al intento individual de cada integrante.", "They are added to every member's individual attempt.")}` : `${currentClaims} ${english ? (currentClaims === 1 ? "claimed reward" : "claimed rewards") : (currentClaims === 1 ? "recompensa reclamada" : "recompensas reclamadas")}. ${tx("La caja puede salir antes: regístrala cuando aparezca.", "The crate may drop early: record it when it appears.")}`}</p>
                   <RewardProgressBar value={currentPoints} target={target} label={tx("Progreso del intento", "Attempt progress")} />
@@ -2265,6 +2289,8 @@ export default function App() {
                     <div className="mini-stats"><span><small>{tx("Promedio", "Average")}</small><strong>{stats.count ? stats.average.toFixed(1) : "—"}</strong></span><span><small>{tx("Muestras", "Samples")}</small><strong>{stats.count}</strong></span></div>
               </article>
             </div>
+
+            {isTeamMode && <article className="character-dashboard panel">{teamSettings}</article>}
 
             <ActivityMapBoard activities={state.catalog.proActivities} vision={selectedVision} language={language} onViewVision={() => setTab("vision")} renderActivity={(activity, vision, crateLabel) => <ActivityCard
                 key={`${vision?.id ?? "map"}:${activity.id}`}
@@ -2288,22 +2314,28 @@ export default function App() {
               <div className="home-overlay-actions">
                 <button type="button" className="secondary" aria-expanded={homeOverlayConfigOpen} aria-controls="home-overlay-size-panel" onClick={() => setHomeOverlayEditing(!homeOverlayConfigOpen)}><Settings2 size={17} /> {homeOverlayConfigOpen ? tx("Terminar ajuste", "Finish editing") : tx("Abrir configuración", "Open settings")}</button>
                 {!IS_WEB && !IS_ANDROID && <button type="button" className={`secondary overlay-home-button ${state.settings.overlayEnabled ? "enabled" : ""}`} onClick={() => commitState((current) => ({ ...current, settings: { ...current.settings, overlayEnabled: !current.settings.overlayEnabled } }))}><Eye size={16} /> {state.settings.overlayEnabled ? tx("Quitar ventana", "Remove overlay") : tx("Agregar ventana", "Add overlay")}</button>}
-                {!IS_WEB && <button type="button" className={`secondary overlay-home-button ${pointer.enabled ? "enabled" : ""}`} aria-pressed={pointer.enabled} onClick={() => commitState((current) => {
-                  const preference = pointerSettings(current.settings.pointer);
-                  return { ...current, settings: { ...current.settings, pointer: { ...preference, enabled: !preference.enabled } } };
-                })}><span className="pointer-dot" style={{ backgroundColor: pointer.color }} aria-hidden="true" />{tx("Puntero", "Pointer")}</button>}
+                {!IS_WEB && <button type="button" className={`secondary overlay-home-button ${pointer.enabled ? "enabled" : ""}`} aria-pressed={pointer.enabled} onClick={() => updatePointer(settings => ({ ...settings, enabled: !settings.enabled }))}><PointerMark shape={pointer.shape} color={pointer.color} />{tx("Puntero", "Pointer")}</button>}
               </div>
               {homeOverlayConfigOpen && <div id="home-overlay-size-panel" className={`home-overlay-size-panel ${IS_WEB || IS_ANDROID ? "in-app" : ""}`}>
                 {!IS_WEB && <div className="pointer-controls">
+                  <fieldset className="pointer-shape-field">
+                    <legend>{tx("Forma del puntero", "Pointer shape")}</legend>
+                    <div className="pointer-shape-options">
+                      {POINTER_SHAPES.map((shape) => <button key={shape} type="button" aria-pressed={pointer.shape === shape} onClick={() => updatePointer(settings => ({ ...settings, shape }))}>
+                        <PointerMark shape={shape} color={pointer.color} />
+                        <span>{tx(...POINTER_NAMES[shape])}</span>
+                      </button>)}
+                    </div>
+                  </fieldset>
                   <label>{tx("Color del puntero", "Pointer color")}<input type="color" value={pointer.color} onChange={(event) => {
                     const color = event.currentTarget.value;
-                    commitState((current) => ({ ...current, settings: { ...current.settings, pointer: { ...pointerSettings(current.settings.pointer), color } } }));
+                    updatePointer(settings => ({ ...settings, color }));
                   }} /></label>
-                  {!IS_WEB && !IS_ANDROID && <button type="button" className="secondary compact" onClick={() => {
+                  {!IS_ANDROID && <button type="button" className="secondary compact" onClick={() => {
                     void WebviewWindow.getByLabel("pointer").then((window) => window?.center()).catch(() => undefined);
                   }}>{tx("Centrar puntero", "Center pointer")}</button>}
-                  <small>{IS_WEB || IS_ANDROID
-                    ? tx("El punto queda en el centro de la aplicación.", "The dot stays in the center of the app.")
+                  <small>{IS_ANDROID
+                    ? tx("El puntero queda en el centro de la aplicación.", "The pointer stays in the center of the app.")
                     : tx("Activa el puntero y arrástralo con este panel abierto. Al terminar, los clics pasarán al juego.", "Turn on the pointer and drag it with this panel open. When finished, clicks pass through to the game.")}</small>
                 </div>}
                 <div className={`mock-overlay ${cycle.phase} vision-${selectedVision?.id ?? "none"} shape-${state.settings.overlayShape} counter-${state.settings.overlayCounterStyle}`}><span>{!cycleReady ? overlayDisplayName : transition.active ? tx("Preparando próximo contador", "Preparing next countdown") : cycle.phase === "active" ? `${overlayDisplayName} ${tx("activa", "active")}` : `${tx("Próxima", "Next")} ${overlayDisplayName}`}</span><strong>{overlayDisplayTimer}</strong></div>
@@ -2379,7 +2411,7 @@ export default function App() {
               <div className="character-profile-tools">
                 {characterPicker}
                 <form className="character-add" onSubmit={(event) => { event.preventDefault(); addCharacter(); }}>
-                  <label>{tx("Nuevo personaje", "New character")}<input value={newCharacterName} maxLength={40} placeholder={tx("Nombre dentro del juego", "In-game name")} onChange={(event) => setNewCharacterName(event.target.value)} /></label>
+                  <label>{tx("Nuevo personaje", "New character")}<input ref={newCharacterField} value={newCharacterName} maxLength={40} placeholder={tx("Nombre dentro del juego", "In-game name")} onChange={(event) => setNewCharacterName(event.target.value)} /></label>
                   <button type="submit" className="primary" disabled={!newCharacterName.trim() || state.characters.length >= CHARACTER_LIMIT}><UserPlus size={17} /> {tx("Crear", "Create")}</button>
                 </form>
               </div>
