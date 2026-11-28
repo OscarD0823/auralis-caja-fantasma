@@ -250,7 +250,8 @@
 .vision-change-date span { color: #91abb3; }
 .vision-information ul { padding-left: 20px; margin: 14px 0; display: grid; gap: 9px; color: #c1d2d6; font-size: 12px; line-height: 1.7; }
 .vision-information .vision-unconfirmed { color: #e0c88c; font-size: 11px; line-height: 1.7; }
-.vision-information > a { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; color: #73d0c6; font-size: 12px; }
+.vision-information-source { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; color: #73d0c6; font-size: 12px; }
+.vision-information-preview > summary { cursor: pointer; color: #8cddd5; }
 .shiny-search-controls { grid-template-columns: minmax(180px, 1fr) minmax(160px, 260px); }
 @media (max-width: 620px) {
   .browser-overlay-tools { scroll-margin-top: 280px; }

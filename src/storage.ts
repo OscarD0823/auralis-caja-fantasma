@@ -1,6 +1,6 @@
 import defaultCatalog from "../catalog/visions.json" with { type: "json" };
 import type { ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
-import { DEFAULT_CHARACTER_ID, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
+import { CHARACTER_LIMIT, DEFAULT_CHARACTER_ID, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
 import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
 
@@ -173,7 +173,7 @@ function sanitizeCharacters(value: unknown, fallback: CharacterProfile[]) {
     if (!id || !name || usedIds.has(id)) return [];
     usedIds.add(id);
     return [{ id, name, createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : new Date().toISOString() }];
-  }).slice(0, 12);
+  }).slice(0, CHARACTER_LIMIT);
   return characters.length > 0 ? characters : fallback;
 }
 

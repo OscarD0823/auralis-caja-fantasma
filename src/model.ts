@@ -231,10 +231,11 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.33.0";
+export const APP_VERSION = "1.34.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
+export const CHARACTER_LIMIT = 12;
 export const GAME_DAY_TIME_ZONE = "America/Bogota";
 export const GAME_DAY_RESET_HOUR = 8;
 export const REPOSITORY_URL = "https://github.com/OscarD0823/auralis-caja-fantasma";

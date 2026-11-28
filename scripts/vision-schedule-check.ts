@@ -3,6 +3,7 @@ import catalogData from "../catalog/visions.json" with { type: "json" };
 import { activityRewardPoints, applyRemoteCatalog, applyScheduledVision, computeCycle, echoPortalCountdown, sharedVisionId, upcomingVision, validateCatalog, visionSeasonChange, type Catalog } from "../src/model.ts";
 import { initialState, loadState, personalSyncPayload, STORAGE_KEY } from "../src/storage.ts";
 import { voiceSchedule } from "../src/voice.ts";
+import { RESONANCE_HELP_UPDATE, visionHelpAt } from "../src/visionHelp.ts";
 
 const catalog = catalogData as Catalog;
 const resonance = catalog.visions.find(vision => vision.id === "resonance")!;
@@ -95,6 +96,15 @@ assert.equal(newVoice.enabled, true);
 assert.equal(newVoice.nextStartAt, activeEnd + 30 * minute);
 assert.equal(newVoice.singularMessage, "Atención. Resonancia discordante comienza en 1 minuto.");
 assert.equal(resonance.cycleConfirmed, true);
+const helpAt = Date.parse("2026-12-02T23:00:00.000Z");
+assert.strictEqual(visionHelpAt(resonance, helpAt - 1).information, resonance.information);
+assert.equal(visionHelpAt(resonance, helpAt - 1).updateDisplayed, false);
+assert.strictEqual(visionHelpAt(resonance, helpAt - 1).update, RESONANCE_HELP_UPDATE);
+assert.strictEqual(visionHelpAt(resonance, helpAt).information, RESONANCE_HELP_UPDATE);
+assert.equal(visionHelpAt(resonance, helpAt).updateDisplayed, true);
+assert.strictEqual(visionHelpAt(resonance, helpAt + 86_400_000).information, RESONANCE_HELP_UPDATE);
+assert.equal(visionHelpAt(catalog.visions.find(vision => vision.id === "gravity")!, helpAt).update, undefined);
+assert.equal(sharedVisionId(catalog, "gravity", helpAt), "resonance", "Actualizar la ayuda no cambia la Rueda ni su referencia horaria.");
 assert.deepEqual(resonance.activities.map(activity => [activity.id, activityRewardPoints(activity)]), [
   ["echo-war-basic", 1],
   ["echo-war-hard", 1],

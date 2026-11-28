@@ -1,20 +1,16 @@
 import { memo, useMemo, useState } from "react";
-import { Check, Gem, Minus, Plus, Search, Sparkles, Trash2, UserRound } from "lucide-react";
-import type { CharacterProfile, ShinyModRecord } from "./model";
+import { Check, Gem, Minus, Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import type { ShinyModRecord } from "./model";
 import { createId } from "./model";
-import type { UiLanguage } from "./i18n";
+import CharacterSelector, { type CharacterSelectorProps } from "./CharacterSelector";
 import type { ShinyModCatalogItem } from "./shinyModsCatalog";
 import { catalogModRecordId, mergeModProgress, modLevel, setModProgress, type ModProgressValue } from "./modProgress";
 import "./modCollection.css";
 
 type CatalogModule = typeof import("./shinyModsCatalog");
-type Props = {
+type Props = CharacterSelectorProps & {
   catalog: CatalogModule;
   records: ShinyModRecord[];
-  characters: CharacterProfile[];
-  characterId: string;
-  language: UiLanguage;
-  onSelectCharacter: (id: string) => void;
   onChange: (update: (records: ShinyModRecord[]) => ShinyModRecord[]) => void;
 };
 
@@ -80,12 +76,7 @@ function ModCollection({ catalog, records, characters, characterId, language, on
 
   return <section className="page mod-collection-page">
     <div className="mod-collection-summary panel">
-      <label className="mod-character-select">
-        <span><UserRound size={15} aria-hidden="true" />{tx("Personaje", "Character")}</span>
-        <select value={characterId} onChange={(event) => onSelectCharacter(event.target.value)}>
-          {characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
-        </select>
-      </label>
+      <CharacterSelector characters={characters} characterId={characterId} language={language} onSelectCharacter={onSelectCharacter} />
       <div className="mod-collection-stats"><span><strong>{owned.length}<small> / {items.length}</small></strong>{tx("Con nivel registrado", "With a recorded level")}</span><span><strong>{ready.length}</strong>{tx("En nivel 17", "At level 17")}</span><span><strong>{shiny.length}</strong>Shiny</span></div>
     </div>
 
