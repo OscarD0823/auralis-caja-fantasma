@@ -1,8 +1,8 @@
 import defaultCatalog from "../catalog/visions.json" with { type: "json" };
 import type { ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
-import { VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
+import { DEFAULT_CHARACTER_ID, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
-import { mergeModProgress, normalizeModLevel } from "./modProgress.ts";
+import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
 
 export const STORAGE_KEY = "caja-fantasma.once-human.state.v1";
 const SAFETY_BACKUP_KEY = "caja-fantasma.once-human.safety-backup.v1";
@@ -18,8 +18,8 @@ const OVERLAY_COUNTER_STYLES = new Set<OverlayCounterStyle>(["digital", "compact
 const WHALE_COUNTER_STYLES = new Set<WhaleCounterStyle>(["digital", "compact", "ring", "beam"]);
 const OVERLAY_NAME_MODES = new Set<OverlayNameMode>(["spanish", "english", "custom"]);
 const POINT_ROUND_TRIGGERS = new Set<PointRoundTrigger>(["event-start", "manual", "whale-end"]);
-const PERSONAL_HISTORY_ARRAY_FIELDS = ["actions", "activityHistory", "boxes", "pointRounds", "manualBaselinePoints", "shinyMods"] as const;
-const PERSONAL_DURABLE_HISTORY_ARRAY_FIELDS = ["activityHistory", "boxes", "pointRounds", "manualBaselinePoints", "shinyMods"] as const;
+const PERSONAL_DURABLE_HISTORY_ARRAY_FIELDS = ["activityHistory", "boxes", "pointRounds", "manualBaselinePoints", "shinyMods", "characterMods"] as const;
+const PERSONAL_HISTORY_ARRAY_FIELDS = ["actions", ...PERSONAL_DURABLE_HISTORY_ARRAY_FIELDS] as const;
 const MAX_DELETED_ACTION_IDS = 20_000;
 
 function withoutDesktopNotificationSettings<T extends Partial<Settings>>(settings: T): T {
@@ -70,14 +70,16 @@ function parseStoredState(text: string): Partial<PersistedState> | null {
   }
 }
 
-function sanitizeShinyMods(value: unknown): ShinyModRecord[] {
+function sanitizeShinyMods(value: unknown, characters: CharacterProfile[]): ShinyModRecord[] {
   if (!Array.isArray(value)) return [];
+  const legacyCharacterId = characters.find((character) => character.id === DEFAULT_CHARACTER_ID)?.id ?? characters[0].id;
   return value.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
     const candidate = entry as Partial<ShinyModRecord>;
     if (typeof candidate.id !== "string" || typeof candidate.modName !== "string" || typeof candidate.groupName !== "string" || typeof candidate.variant !== "string") return [];
     return [{
       id: candidate.id,
+      characterId: typeof candidate.characterId === "string" && candidate.characterId.trim() ? candidate.characterId.trim() : legacyCharacterId,
       catalogId: typeof candidate.catalogId === "string" ? candidate.catalogId : undefined,
       modName: candidate.modName,
       englishName: typeof candidate.englishName === "string" ? candidate.englishName : undefined,
@@ -90,7 +92,7 @@ function sanitizeShinyMods(value: unknown): ShinyModRecord[] {
       createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : new Date().toISOString(),
       obtainedAt: typeof candidate.obtainedAt === "string" ? candidate.obtainedAt : undefined,
     }];
-  }).slice(0, 5_000);
+  }).slice(0, 20_000);
 }
 
 function sanitizeActivityHistory(value: unknown): ActivityHistoryRecord[] {
@@ -368,7 +370,7 @@ export function loadState(): PersistedState {
       manualBaselinePoints: mustClearPreviousRecords ? [] : Array.isArray(parsed.manualBaselinePoints)
         ? parsed.manualBaselinePoints.filter((value) => Number.isFinite(value) && value > 0 && value <= 10_000).map(Math.round).slice(0, 500)
         : [],
-      shinyMods: mustClearPreviousRecords ? [] : sanitizeShinyMods(parsed.shinyMods),
+      shinyMods: mustClearPreviousRecords ? [] : sanitizeShinyMods(parsed.shinyMods, characters.characters),
       ...characters,
       settings,
     };
@@ -396,7 +398,17 @@ export function saveState(state: PersistedState) {
   } catch {
     // Un respaldo anterior dañado nunca debe impedir que se guarde el estado actual.
   }
-  localStorage.setItem(STORAGE_KEY, nextText);
+  try {
+    localStorage.setItem(STORAGE_KEY, nextText);
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") throw error;
+    const backup = localStorage.getItem(SAFETY_BACKUP_KEY);
+    const previous = localStorage.getItem(STORAGE_KEY);
+    // A redundant copy must not prevent a large collection from fitting in local storage.
+    if (!backup || (backup !== previous && backup !== nextText)) throw error;
+    localStorage.removeItem(SAFETY_BACKUP_KEY);
+    localStorage.setItem(STORAGE_KEY, nextText);
+  }
   window.dispatchEvent(new CustomEvent("caja-fantasma-state", { detail: state }));
 }
 
@@ -448,7 +460,7 @@ export function importState(text: string): PersistedState {
     manualBaselinePoints: Array.isArray(parsed.manualBaselinePoints)
       ? parsed.manualBaselinePoints.filter((value) => Number.isFinite(value) && value > 0 && value <= 10_000).map(Math.round).slice(0, 500)
       : [],
-    shinyMods: sanitizeShinyMods(parsed.shinyMods),
+    shinyMods: sanitizeShinyMods(parsed.shinyMods, characters.characters),
     ...characters,
     settings: {
       ...fresh.settings,
@@ -478,7 +490,7 @@ export function importState(text: string): PersistedState {
   };
 }
 
-export type PersonalSyncPayload = Pick<PersistedState,
+type PersonalState = Pick<PersistedState,
   | "actions"
   | "deletedActionIds"
   | "activityHistory"
@@ -494,7 +506,10 @@ export type PersonalSyncPayload = Pick<PersistedState,
   | "activeTeamSessionId"
 >;
 
-export function personalSyncPayload(state: PersistedState): PersonalSyncPayload {
+// Keep the main collection readable by existing peers. Those versions ignore the alternate collections.
+export type PersonalSyncPayload = PersonalState & { characterMods?: ShinyModRecord[] };
+
+function personalState(state: PersistedState): PersonalState {
   return {
     actions: state.actions,
     deletedActionIds: state.deletedActionIds,
@@ -512,18 +527,32 @@ export function personalSyncPayload(state: PersistedState): PersonalSyncPayload 
   };
 }
 
+export function personalSyncPayload(state: PersistedState): PersonalSyncPayload {
+  const personal = personalState(state);
+  const shinyMods: ShinyModRecord[] = [];
+  const characterMods: ShinyModRecord[] = [];
+  for (const record of personal.shinyMods) {
+    const collection = modRecordCharacterId(record) === DEFAULT_CHARACTER_ID ? shinyMods : characterMods;
+    collection.push(record);
+  }
+  return { ...personal, shinyMods, characterMods };
+}
+
 export function applyPersonalSyncPayload(current: PersistedState, value: unknown): PersistedState {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("El PC devolvió datos personales inválidos.");
+  const { shinyMods, characterMods, ...personal } = { ...personalSyncPayload(current), ...(value as Partial<PersonalSyncPayload>) };
   const imported = importState(JSON.stringify({
     ...current,
-    ...(value as Partial<PersonalSyncPayload>),
+    ...personal,
+    shinyMods: [...(Array.isArray(characterMods) ? characterMods : []), ...(Array.isArray(shinyMods) ? shinyMods : [])],
     schemaVersion: 1,
     catalog: current.catalog,
     settings: current.settings,
   }));
   return {
     ...current,
-    ...personalSyncPayload(imported),
+    ...personalState(imported),
+    shinyMods: mergeRecordsById([], imported.shinyMods, mergeModProgress),
   };
 }
 
@@ -561,8 +590,8 @@ function isSubset(left: ReadonlySet<string>, right: ReadonlySet<string>) {
 
 export function mergePersonalSyncPayload(current: PersistedState, value: unknown, preferIncomingOnEqual = false): PersistedState {
   const imported = applyPersonalSyncPayload(current, value);
-  const currentPayload = personalSyncPayload(current);
-  const incomingPayload = personalSyncPayload(imported);
+  const currentPayload = personalState(current);
+  const incomingPayload = personalState(imported);
   const currentDurableIds = durableRecordIds(currentPayload);
   const incomingDurableIds = durableRecordIds(incomingPayload);
   const currentContainsIncoming = isSubset(incomingDurableIds, currentDurableIds);

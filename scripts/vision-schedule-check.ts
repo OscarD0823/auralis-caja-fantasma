@@ -40,7 +40,7 @@ state.settings.lastVoiceAlertPhaseStartedAt = "2026-11-18T22:50:00Z";
 state.actions = [{ id: "kept", activityId: "gravity-whale", activityName: "Ballena", points: 1, occurredAt: "2026-11-15T12:00:00Z" }];
 state.activityHistory = [{ ...state.actions[0], count: 1 }];
 state.boxes = [{ id: "box", occurredAt: "2026-11-14T12:00:00Z", points: 994, claims: 500, breakdown: [] }];
-state.shinyMods = [{ id: "goal", catalogId: "new-shiny-19505234-2410234", modName: "Hora punta", variant: "Estrella Descendente", groupName: "Zapatos", attempts: 37, isShiny: true, createdAt: "2026-11-10T12:00:00Z", obtainedAt: "2026-11-14T12:00:00Z" }];
+state.shinyMods = [{ id: "goal", characterId: state.activeCharacterId, catalogId: "new-shiny-19505234-2410234", modName: "Hora punta", variant: "Estrella Descendente", groupName: "Zapatos", attempts: 37, isShiny: true, createdAt: "2026-11-10T12:00:00Z", obtainedAt: "2026-11-14T12:00:00Z" }];
 assert.strictEqual(applyScheduledVision(state, changeAt - 1), state);
 const changed = applyScheduledVision(state, changeAt);
 assert.equal(changed.settings.selectedVisionId, "resonance");

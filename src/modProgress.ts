@@ -1,6 +1,20 @@
-import type { ShinyModRecord } from "./model";
+import { DEFAULT_CHARACTER_ID, type ShinyModRecord } from "./model.ts";
 
 export type ModProgressValue = number | "shiny";
+
+export function modRecordCharacterId(record: ShinyModRecord) {
+  return record.characterId ?? DEFAULT_CHARACTER_ID;
+}
+
+export function catalogModRecordId(characterId: string, catalogId: string) {
+  return characterId === DEFAULT_CHARACTER_ID ? `mod:${catalogId}` : `character-mod:${characterId.length}:${characterId}:${catalogId}`;
+}
+
+export function updateCharacterMods(records: ShinyModRecord[], characterId: string, update: (records: ShinyModRecord[]) => ShinyModRecord[]) {
+  const own = records.filter((record) => modRecordCharacterId(record) === characterId);
+  const others = records.filter((record) => modRecordCharacterId(record) !== characterId);
+  return [...others, ...update(own).map((record) => ({ ...record, characterId }))];
+}
 
 export function normalizeModLevel(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? Math.min(17, Math.max(0, Math.floor(value))) : undefined;
@@ -34,6 +48,7 @@ export function mergeModProgress(existing: ShinyModRecord, candidate: ShinyModRe
   const winner = difference > 0 || (difference === 0 && rank(candidate) > rank(existing)) ? candidate : existing;
   return {
     ...existing,
+    characterId: existing.characterId ?? candidate.characterId,
     attempts: Math.max(existing.attempts, candidate.attempts),
     isShiny: winner.isShiny,
     level: winner.level,

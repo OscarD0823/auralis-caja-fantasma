@@ -110,6 +110,7 @@ import { isValidLocalSyncAddress, localSyncTargetAddressSpace, splitLocalSyncAdd
 import { UI_LANGUAGES, detectUiLanguage, localeForLanguage, translate, type UiLanguage } from "./i18n";
 import AppTutorial from "./AppTutorial";
 import ModCollection from "./ModCollection";
+import { modRecordCharacterId, updateCharacterMods } from "./modProgress";
 import { loadWebPersonalBackup, readWebStorageStatus, requestPersistentWebStorage, saveWebPersonalBackup, type WebStorageStatus } from "./webStorage";
 import { usePwaInstall } from "./usePwaInstall";
 import StartupOpeningVideo from "./StartupOpeningVideo";
@@ -205,6 +206,7 @@ const TABS: Array<{ id: TabId; es: string; en: string; icon: typeof Box }> = [
 ];
 
 const CHANGELOG = [
+  { version: "1.33.0", date: "28 de noviembre de 2026", title: "Módulos por personaje", items: ["Elige un personaje desde Módulos para ver sus niveles, intentos y brillantes.", "Tus registros anteriores quedan en el personaje principal. Los respaldos y la sincronización conservan las colecciones de cada personaje."] },
   { version: "1.32.1", date: "20 de noviembre de 2026", title: "Las tres cajas de Manibus juntas", items: ["Las tres cajas están en una sola tarjeta, con botones como los del Laboratorio LEA.", "Elige la dificultad y suma 1 punto por cada caja reclamada. Eventos de crisis de Prismaverso también suma 1 punto por recompensa."] },
   { version: "1.32.0", date: "20 de noviembre de 2026", title: "Cajas de Manibus y Prismaverso", items: ["En Guerras primigenias, elige Normal, Difícil, Pro o Pesadilla / Apocalipsis y suma 1 punto por cada caja que reclames.", "Choque con el Prismaverso tiene su propia pestaña. Cada recompensa de Eventos de crisis suma 1 punto."] },
   { version: "1.31.3", date: "19 de noviembre de 2026", title: "Recompensas de la rueda en Caja", items: ["El Eco y los Movimientos Resonantes aparecen en secciones separadas, con botones más cómodos para registrar puntos en el celular.", "Movimiento de Deleite figura con el nombre del juego y suma 1 punto por recompensa."] },
@@ -926,7 +928,8 @@ export default function App() {
   const scheduledVoice = voiceSchedule(state.settings, now, state.catalog);
   const voiceScheduleJson = JSON.stringify(scheduledVoice);
   const personalSyncUpdatedAtRef = useRef(loadPersonalSyncUpdatedAt());
-  const personalSyncJsonRef = useRef(JSON.stringify(personalSyncPayload(state)));
+  const personalSyncJson = useMemo(() => JSON.stringify(personalSyncPayload(state)), [state.actions, state.deletedActionIds, state.activityHistory, state.boxes, state.pointRounds, state.pointRoundBoundaries, state.manualBaselinePoints, state.shinyMods, state.characters, state.activeCharacterId, state.trackingMode, state.teamMemberIds, state.activeTeamSessionId]);
+  const personalSyncJsonRef = useRef(personalSyncJson);
   const localSyncInFlightRef = useRef(false);
   const liveRevisionRef = useRef(0);
   const desktopRevisionRef = useRef(0);
@@ -941,7 +944,6 @@ export default function App() {
   }, []);
 
   const referencePoints = useMemo(() => [...state.manualBaselinePoints], [state.manualBaselinePoints]);
-  const personalSyncJson = useMemo(() => JSON.stringify(personalSyncPayload(state)), [state.actions, state.deletedActionIds, state.activityHistory, state.boxes, state.pointRounds, state.pointRoundBoundaries, state.manualBaselinePoints, state.shinyMods, state.characters, state.activeCharacterId, state.trackingMode, state.teamMemberIds, state.activeTeamSessionId]);
   const sharedCatalogJson = useMemo(() => JSON.stringify(state.catalog), [state.catalog]);
   const eventNotificationJson = useMemo(() => JSON.stringify({
     selectedVisionId: state.settings.selectedVisionId, phase: state.settings.phase,
@@ -951,6 +953,7 @@ export default function App() {
   }), [state.settings.selectedVisionId, state.settings.phase, state.settings.phaseStartedAt, state.settings.waitMinutes, state.settings.activeMinutes, state.settings.transitionDelayMilliseconds, state.settings.sharedTimingUpdatedAt, state.settings.uiLanguage]);
   const target = clampNumber(state.catalog.boxTargetPoints, 1, 10_000);
   const activeCharacter = state.characters.find((character) => character.id === state.activeCharacterId) ?? state.characters[0];
+  const activeCharacterMods = useMemo(() => state.shinyMods.filter((record) => modRecordCharacterId(record) === activeCharacter.id), [activeCharacter.id, state.shinyMods]);
   const isTeamMode = state.trackingMode === "team" && state.characters.length > 1;
   const activeCharacterActions = useMemo(() => actionsForCharacter(state.actions, activeCharacter.id), [state.actions, activeCharacter.id]);
   const activeTeamActions = useMemo(() => actionsForTeamSession(state.actions, state.activeTeamSessionId), [state.actions, state.activeTeamSessionId]);
@@ -1011,9 +1014,14 @@ export default function App() {
     setState((current) => typeof update === "function" ? update(current) : update);
   }, []);
 
-  const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
-    commitState(current => ({ ...current, shinyMods: update(current.shinyMods) }));
+  const selectModCharacter = useCallback((id: string) => {
+    commitState(current => current.characters.some((character) => character.id === id) ? { ...current, activeCharacterId: id } : current);
   }, [commitState]);
+  const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
+    commitState(current => current.characters.some((character) => character.id === activeCharacter.id)
+      ? { ...current, shinyMods: updateCharacterMods(current.shinyMods, activeCharacter.id, update) }
+      : current);
+  }, [activeCharacter.id, commitState]);
 
   const browserOverlay = useBrowserOverlay(state, language, IS_WEB);
   const windowsInstaller = useWindowsInstaller(IS_WEB);
@@ -1567,7 +1575,7 @@ export default function App() {
       if (event.key !== STORAGE_KEY) return;
       const incoming = loadState();
       setState((current) => {
-        const merged = { ...incoming, ...personalSyncPayload(mergePersonalSyncPayload(current, personalSyncPayload(incoming), true)) };
+        const merged = { ...mergePersonalSyncPayload(current, personalSyncPayload(incoming), true), catalog: incoming.catalog, settings: incoming.settings };
         return JSON.stringify(merged) === JSON.stringify(current) ? current : merged;
       });
     };
@@ -2423,7 +2431,7 @@ export default function App() {
           </section>
         )}
 
-        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={state.shinyMods} language={language} onChange={updateModRecords} /> : (
+        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeCharacterMods} characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectModCharacter} onChange={updateModRecords} /> : (
           <section className="page shiny-page"><div className="empty-card shiny-catalog-loading"><RefreshCw size={28} /><strong>{shinyCatalogError || tx("Cargando la colección de módulos…", "Loading the mod collection…")}</strong>{shinyCatalogError && <button type="button" className="secondary compact" onClick={() => { setShinyCatalogError(""); setShinyCatalogAttempt(current => current + 1); }}>{tx("Reintentar", "Retry")}</button>}</div></section>
         ))}
 

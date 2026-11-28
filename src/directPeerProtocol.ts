@@ -58,6 +58,7 @@ export function validatePeerSnapshot(value: unknown): asserts value is PeerSnaps
   const data = JSON.parse(snapshot.dataJson) as Record<string, unknown>;
   if (!data || typeof data !== "object" || Array.isArray(data) ||
       !["actions", "deletedActionIds", "activityHistory", "boxes", "pointRounds", "manualBaselinePoints", "shinyMods", "characters", "teamMemberIds"].every((key) => Array.isArray(data[key])) ||
+      (data.characterMods !== undefined && !Array.isArray(data.characterMods)) ||
       typeof data.pointRoundBoundaries !== "object" || !data.pointRoundBoundaries || Array.isArray(data.pointRoundBoundaries)) {
     throw new Error("El historial recibido está incompleto / Received history is incomplete");
   }

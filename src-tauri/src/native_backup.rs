@@ -13,6 +13,7 @@ fn history_count(value: &Value) -> usize {
         "pointRounds",
         "manualBaselinePoints",
         "shinyMods",
+        "characterMods",
     ]
     .iter()
     .filter_map(|field| value.get(*field).and_then(Value::as_array))

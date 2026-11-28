@@ -50,7 +50,7 @@ export async function exchangeWithPhone(address: string, code: string, action: "
     if (!response.ok || !value.ok) throw new Error(value.message || `HTTP ${response.status}`);
     if (!Number.isSafeInteger(value.revision) || value.revision < 1 || !Number.isFinite(Date.parse(value.updatedAt)) || typeof value.dataJson !== "string" || value.dataJson.length > 8 * 1024 * 1024) throw new Error(english ? "Incomplete phone response." : "El celular devolvió una respuesta incompleta.");
     const data = JSON.parse(value.dataJson);
-    if (!data || typeof data !== "object" || Array.isArray(data) || !["actions", "activityHistory", "boxes", "shinyMods", "characters"].every(key => Array.isArray(data[key]))) throw new Error(english ? "Incomplete phone history." : "El historial recibido está incompleto.");
+    if (!data || typeof data !== "object" || Array.isArray(data) || !["actions", "activityHistory", "boxes", "shinyMods", "characters"].every(key => Array.isArray(data[key])) || (data.characterMods !== undefined && !Array.isArray(data.characterMods))) throw new Error(english ? "Incomplete phone history." : "El historial recibido está incompleto.");
     if (value.catalogJson !== undefined && (typeof value.catalogJson !== "string" || value.catalogJson.length > 512 * 1024)) throw new Error(english ? "Invalid event catalog." : "El catálogo recibido no es válido.");
     if (value.connectedDevices !== undefined && (!Array.isArray(value.connectedDevices) || !value.connectedDevices.every(kind => ["pc", "web", "mobile"].includes(kind)))) throw new Error(english ? "Invalid device list." : "La lista de dispositivos no es válida.");
     return value;

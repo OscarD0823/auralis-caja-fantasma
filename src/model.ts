@@ -136,6 +136,7 @@ export type CharacterProfile = {
 
 export type ShinyModRecord = {
   id: string;
+  characterId?: string;
   catalogId?: string;
   modName: string;
   englishName?: string;
@@ -230,7 +231,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.32.1";
+export const APP_VERSION = "1.33.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";

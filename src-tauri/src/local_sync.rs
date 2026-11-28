@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::time::Duration;
@@ -196,6 +196,12 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
     let Some(incoming) = incoming.and_then(Value::as_array) else {
         return Value::Array(merged);
     };
+    let mut indexes = HashMap::with_capacity(merged.len() + incoming.len());
+    for (index, item) in merged.iter().enumerate() {
+        if let Some(id) = item.get("id").and_then(Value::as_str) {
+            indexes.entry(id.to_owned()).or_insert(index);
+        }
+    }
     for candidate in incoming {
         let Some(id) = candidate.get("id").and_then(Value::as_str) else {
             if !merged.contains(candidate) {
@@ -203,10 +209,8 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
             }
             continue;
         };
-        let Some(index) = merged
-            .iter()
-            .position(|item| item.get("id").and_then(Value::as_str) == Some(id))
-        else {
+        let Some(&index) = indexes.get(id) else {
+            indexes.insert(id.to_owned(), merged.len());
             merged.push(candidate.clone());
             continue;
         };
@@ -219,7 +223,7 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
                 existing.insert("actionIds".into(), action_ids);
             }
         }
-        if field == "shinyMods" {
+        if matches!(field, "shinyMods" | "characterMods") {
             let current_mod = merged[index].clone();
             let candidate_time = mod_progress_time(candidate);
             let current_time = mod_progress_time(&current_mod);
@@ -240,6 +244,11 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
             if let Some(existing) = merged[index].as_object_mut() {
+                if let Some(owner) = candidate.get("characterId").and_then(Value::as_str) {
+                    existing
+                        .entry("characterId")
+                        .or_insert_with(|| Value::String(owner.into()));
+                }
                 existing.insert(
                     "attempts".into(),
                     Value::Number(existing_attempts.max(incoming_attempts).into()),
@@ -363,11 +372,12 @@ pub(crate) fn merge_live_personal_payloads(
     incoming_json: &str,
     prefer_incoming_on_equal: bool,
 ) -> Result<String, String> {
-    const ID_ARRAY_FIELDS: [&str; 5] = [
+    const ID_ARRAY_FIELDS: [&str; 6] = [
         "activityHistory",
         "boxes",
         "pointRounds",
         "shinyMods",
+        "characterMods",
         "characters",
     ];
     let Value::Object(mut current) = serde_json::from_str::<Value>(current_json)
@@ -389,6 +399,7 @@ pub(crate) fn merge_live_personal_payloads(
         "pointRounds",
         "manualBaselinePoints",
         "shinyMods",
+        "characterMods",
         "characters",
     ];
     if !known_personal_fields
@@ -1526,6 +1537,40 @@ mod tests {
             let merged = merge_id_array(Some(a), Some(b), "shinyMods");
             assert_eq!(merged[0]["level"], 8);
             assert_eq!(merged[0]["attempts"], 40);
+        }
+    }
+
+    #[test]
+    fn keeps_the_same_mod_variant_separate_for_each_character() {
+        let computer = json!({
+            "shinyMods": [{"id":"mod:variant", "catalogId":"variant", "level":8, "attempts":3}],
+            "characterMods": [{"id":"alt:variant", "characterId":"alt", "catalogId":"variant", "level":17, "attempts":1}],
+        }).to_string();
+        let phone = json!({
+            "characterMods": [
+                {"id":"alt:variant", "characterId":"alt", "catalogId":"variant", "level":17, "isShiny":true, "attempts":2},
+                {"id":"third:variant", "characterId":"third", "catalogId":"variant", "level":12, "attempts":0},
+            ],
+        }).to_string();
+        for (a, b) in [(&computer, &phone), (&phone, &computer)] {
+            let merged: Value =
+                serde_json::from_str(&merge_live_personal_payloads(a, b, false).unwrap()).unwrap();
+            assert_eq!(merged["shinyMods"][0]["level"], 8);
+            let collections = merged["characterMods"].as_array().unwrap();
+            assert_eq!(collections.len(), 2);
+            let alternate = collections
+                .iter()
+                .find(|record| record["characterId"] == "alt")
+                .unwrap();
+            assert_eq!(alternate["isShiny"], true);
+            assert_eq!(alternate["attempts"], 2);
+            assert_eq!(
+                collections
+                    .iter()
+                    .find(|record| record["characterId"] == "third")
+                    .unwrap()["level"],
+                12
+            );
         }
     }
 

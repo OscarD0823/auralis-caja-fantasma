@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mergeModProgress, modLevel, normalizeModLevel, setModProgress } from "../src/modProgress.ts";
-import { importState, initialState, mergePersonalSyncPayload, personalSyncPayload } from "../src/storage.ts";
+import { catalogModRecordId, mergeModProgress, modLevel, modRecordCharacterId, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
+import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncPayload, personalDurableHistoryCount, personalSyncPayload, recoverPersonalBackup } from "../src/storage.ts";
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
 import resonanceReference from "../catalog/resonance-mod-variants.json" with { type: "json" };
-import type { ShinyModRecord } from "../src/model.ts";
+import { DEFAULT_CHARACTER_ID, type ShinyModRecord } from "../src/model.ts";
 
 const old: ShinyModRecord = { id: "old", catalogId: "new-shiny-19505234-2410234", modName: "Hora punta", groupName: "Zapatos", variant: "Estrella Descendente", attempts: 31, isShiny: false, createdAt: "2026-10-01T10:00:00.000Z" };
 const t1 = "2026-11-17T14:00:00.000Z", t2 = "2026-11-17T14:01:00.000Z", t3 = "2026-11-17T14:02:00.000Z";
@@ -43,7 +43,7 @@ assert.equal(normalizeModLevel(Infinity), undefined);
 const state = initialState();
 state.shinyMods = [old, { ...old, id: "old-shiny", isShiny: true, obtainedAt: t1 }, { ...record, id: "new" }];
 const roundTrip = importState(JSON.stringify(state));
-assert.deepEqual(JSON.parse(JSON.stringify(roundTrip.shinyMods)), JSON.parse(JSON.stringify(state.shinyMods)));
+assert.deepEqual(JSON.parse(JSON.stringify(roundTrip.shinyMods)), JSON.parse(JSON.stringify(state.shinyMods.map((record) => ({ ...record, characterId: DEFAULT_CHARACTER_ID })))));
 const updated = { ...state, shinyMods: [setModProgress(old, 8, t3)] };
 const stale = { ...state, shinyMods: [{ ...record, attempts: 40 }] };
 for (const [a, b] of [[updated, stale], [stale, updated]]) {
@@ -55,6 +55,51 @@ for (const [a, b] of [[updated, stale], [stale, updated]]) {
 const malformed = importState(JSON.stringify({ ...state, shinyMods: [{ ...old, level: 500, levelUpdatedAt: "invalid" }] }));
 assert.equal(malformed.shinyMods[0].level, 17);
 assert.equal(malformed.shinyMods[0].levelUpdatedAt, undefined);
+
+const alternate = { id: "character-alternate", name: "Alterno", createdAt: t1 };
+const oldBackup = { ...state, characters: [...state.characters, alternate], activeCharacterId: alternate.id, shinyMods: [old] };
+const separated = importState(JSON.stringify(oldBackup));
+assert.equal(separated.activeCharacterId, alternate.id);
+assert.equal(separated.shinyMods[0].characterId, DEFAULT_CHARACTER_ID, "La colección anterior sigue disponible en el personaje principal.");
+assert.equal(separated.shinyMods[0].attempts, 31);
+const withoutMain = importState(JSON.stringify({ ...oldBackup, characters: [alternate] }));
+assert.equal(withoutMain.shinyMods[0].characterId, alternate.id, "Un respaldo que ya no tiene personaje principal conserva su colección en el primer personaje restante.");
+assert.equal(importState(JSON.stringify({ ...separated, characters: [alternate] })).shinyMods[0].characterId, DEFAULT_CHARACTER_ID, "Eliminar un personaje no reasigna su colección a otro.");
+
+const sameVariant = canonicalModCatalogId(old.catalogId)!;
+const alternateRecord = setModProgress({ ...old, id: catalogModRecordId(alternate.id, sameVariant), catalogId: sameVariant, attempts: 2 }, "shiny", t2);
+separated.shinyMods = updateCharacterMods(separated.shinyMods, alternate.id, () => [alternateRecord]);
+const own = (id: string) => separated.shinyMods.filter((record) => modRecordCharacterId(record) === id);
+assert.equal(own(alternate.id)[0].isShiny, true);
+assert.equal(own(alternate.id)[0].attempts, 2);
+assert.equal(own(DEFAULT_CHARACTER_ID)[0].isShiny, false);
+assert.equal(own(DEFAULT_CHARACTER_ID)[0].attempts, 31);
+assert.notEqual(catalogModRecordId(DEFAULT_CHARACTER_ID, sameVariant), alternateRecord.id);
+
+const payload = personalSyncPayload(separated);
+assert.equal(payload.shinyMods.length, 1, "El protocolo anterior solo ve la colección principal.");
+assert.equal(payload.characterMods?.[0].characterId, alternate.id);
+assert.equal(personalDurableHistoryCount(payload), 2);
+const { characterMods: _scoped, ...legacyPayload } = payload;
+assert.deepEqual(applyPersonalSyncPayload(separated, legacyPayload).shinyMods.map((record) => record.id).sort(), separated.shinyMods.map((record) => record.id).sort());
+for (const restored of [recoverPersonalBackup(initialState(), payload), mergePersonalSyncPayload(initialState(), payload), importState(JSON.stringify(separated))]) {
+  assert.equal(restored.shinyMods.length, 2);
+  assert.equal(restored.shinyMods.find((record) => record.characterId === alternate.id)?.level, 17);
+  assert.equal(restored.shinyMods.find((record) => record.characterId === DEFAULT_CHARACTER_ID)?.attempts, 31);
+}
+
+const twelveCharacters = [...state.characters, ...Array.from({ length: 11 }, (_, index) => ({ id: `character-${index + 1}`, name: `Alterno ${index + 1}`, createdAt: t1 }))];
+const fullCollection = twelveCharacters.flatMap((character) => SHINY_MOD_CATALOG.map((item) => ({
+  id: catalogModRecordId(character.id, item.id), characterId: character.id, catalogId: item.id,
+  modName: item.baseName, englishName: item.baseEnglishName, groupName: item.groupName, variant: item.variant,
+  attempts: 9, isShiny: true, level: 17, levelUpdatedAt: t2, createdAt: t1, obtainedAt: t2,
+})));
+const fullBackup = { ...state, characters: twelveCharacters, shinyMods: fullCollection };
+const fullPayload = personalSyncPayload(fullBackup);
+assert.equal(new Set(fullCollection.map((record) => record.id)).size, twelveCharacters.length * SHINY_MOD_CATALOG.length);
+assert.equal(importState(JSON.stringify(fullBackup)).shinyMods.length, fullCollection.length);
+assert.equal(applyPersonalSyncPayload(initialState(), fullPayload).shinyMods.length, fullCollection.length);
+assert.ok(Buffer.byteLength(JSON.stringify(fullPayload)) < 8 * 1024 * 1024, "Las colecciones completas caben en el transporte local existente.");
 
 assert.deepEqual(MOD_PIECES.map(piece => piece.es), ["Arma", "Casco", "Superior", "Prenda inferior", "Zapatos", "Guantes", "Máscara"]);
 assert.deepEqual(SHINY_MOD_GROUPS.map(group => group.id), Object.keys(collectionReference.groups), "La referencia observada cubre todas las piezas y estilos.");

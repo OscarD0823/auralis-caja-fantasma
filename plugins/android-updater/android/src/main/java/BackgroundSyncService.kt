@@ -187,7 +187,7 @@ internal object BackgroundSyncStore {
     private fun durableRecordIds(dataJson: String): Set<String> = try {
         val data = JSONObject(dataJson)
         buildSet {
-            listOf("activityHistory", "boxes", "pointRounds", "shinyMods", "characters").forEach { field ->
+            listOf("activityHistory", "boxes", "pointRounds", "shinyMods", "characterMods", "characters").forEach { field ->
                 val records = data.optJSONArray(field) ?: return@forEach
                 for (index in 0 until records.length()) {
                     val record = records.optJSONObject(index)
