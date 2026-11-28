@@ -1,10 +1,11 @@
 import { memo, useMemo, useState } from "react";
-import { Check, Gem, Minus, Plus, Search, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Check, Gem, Minus, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import type { CharacterProfile, ShinyModRecord } from "./model";
 import { createId } from "./model";
 import type { UiLanguage } from "./i18n";
 import type { ShinyModCatalogItem } from "./shinyModsCatalog";
 import { catalogModRecordId, mergeModProgress, modLevel, setModProgress, type ModProgressValue } from "./modProgress";
+import CharacterSelect from "./CharacterSelect";
 import "./modCollection.css";
 
 type CatalogModule = typeof import("./shinyModsCatalog");
@@ -15,10 +16,11 @@ type Props = {
   characterId: string;
   language: UiLanguage;
   onSelectCharacter: (id: string) => void;
+  onManageCharacters: () => void;
   onChange: (update: (records: ShinyModRecord[]) => ShinyModRecord[]) => void;
 };
 
-function ModCollection({ catalog, records, characters, characterId, language, onSelectCharacter, onChange }: Props) {
+function ModCollection({ catalog, records, characters, characterId, language, onSelectCharacter, onManageCharacters, onChange }: Props) {
   const en = language !== "es";
   const tx = (es: string, english: string) => en ? english : es;
   const [piece, setPiece] = useState("weapon");
@@ -80,12 +82,10 @@ function ModCollection({ catalog, records, characters, characterId, language, on
 
   return <section className="page mod-collection-page">
     <div className="mod-collection-summary panel">
-      <label className="mod-character-select">
-        <span><UserRound size={15} aria-hidden="true" />{tx("Personaje", "Character")}</span>
-        <select value={characterId} onChange={(event) => onSelectCharacter(event.target.value)}>
-          {characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
-        </select>
-      </label>
+      <div className="mod-character-actions">
+        <CharacterSelect characters={characters} value={characterId} label={tx("Personaje", "Character")} onSelect={onSelectCharacter} />
+        <button type="button" className="secondary compact" onClick={onManageCharacters}>{tx("Gestionar personajes", "Manage characters")}</button>
+      </div>
       <div className="mod-collection-stats"><span><strong>{owned.length}<small> / {items.length}</small></strong>{tx("Con nivel registrado", "With a recorded level")}</span><span><strong>{ready.length}</strong>{tx("En nivel 17", "At level 17")}</span><span><strong>{shiny.length}</strong>Shiny</span></div>
     </div>
 

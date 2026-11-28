@@ -110,6 +110,7 @@ import { isValidLocalSyncAddress, localSyncTargetAddressSpace, splitLocalSyncAdd
 import { UI_LANGUAGES, detectUiLanguage, localeForLanguage, translate, type UiLanguage } from "./i18n";
 import AppTutorial from "./AppTutorial";
 import ModCollection from "./ModCollection";
+import CharacterSelect from "./CharacterSelect";
 import { modRecordCharacterId, updateCharacterMods } from "./modProgress";
 import { loadWebPersonalBackup, readWebStorageStatus, requestPersistentWebStorage, saveWebPersonalBackup, type WebStorageStatus } from "./webStorage";
 import { usePwaInstall } from "./usePwaInstall";
@@ -1014,8 +1015,8 @@ export default function App() {
     setState((current) => typeof update === "function" ? update(current) : update);
   }, []);
 
-  const selectModCharacter = useCallback((id: string) => {
-    commitState(current => current.characters.some((character) => character.id === id) ? { ...current, activeCharacterId: id } : current);
+  const selectCharacter = useCallback((id: string) => {
+    commitState(current => current.activeCharacterId !== id && current.characters.some((character) => character.id === id) ? { ...current, activeCharacterId: id } : current);
   }, [commitState]);
   const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
     commitState(current => current.characters.some((character) => character.id === activeCharacter.id)
@@ -1765,7 +1766,7 @@ export default function App() {
     };
     commitState((current) => ({ ...current, actions: [...current.actions, action], activityHistory: [...current.activityHistory, historyRecord].slice(-100_000) }));
     const name = activityName(activity, language);
-    setToast(isTeamMode ? `+${points} para ${state.teamMemberIds.length} personajes · ${name}` : `+${points} · ${name}`);
+    setToast(isTeamMode ? `+${points} para ${state.teamMemberIds.length} personajes · ${name}` : `+${points} · ${activeCharacter.name} · ${name}`);
     window.setTimeout(() => setToast(""), 1800);
   };
 
@@ -1853,10 +1854,6 @@ export default function App() {
     commitState((current) => ({ ...current, trackingMode: mode }));
   };
 
-  const selectCharacter = (characterId: string) => {
-    commitState((current) => ({ ...current, activeCharacterId: characterId, trackingMode: "solo" }));
-  };
-
   const toggleTeamMember = (characterId: string) => {
     commitState((current) => ({
       ...current,
@@ -1879,21 +1876,21 @@ export default function App() {
 
   const addCharacter = () => {
     const name = newCharacterName.trim().slice(0, 40);
-    if (!name || state.characters.length >= 12) {
-      setToast(state.characters.length >= 12 ? "Puedes registrar hasta 12 personajes" : "Escribe el nombre del personaje");
-      window.setTimeout(() => setToast(""), 2400);
-      return;
-    }
+    if (!name || state.characters.length >= 12) return;
     const character: CharacterProfile = { id: createId("character"), name, createdAt: new Date().toISOString() };
-    commitState((current) => ({ ...current, characters: [...current.characters, character], teamMemberIds: [...current.teamMemberIds, character.id] }));
+    commitState((current) => current.characters.length >= 12 ? current : ({
+      ...current,
+      characters: [...current.characters, character],
+      activeCharacterId: character.id,
+    }));
     setNewCharacterName("");
-    setToast(`${name} agregado`);
+    setToast(tx(`${name} creado y seleccionado`, `${name} created and selected`));
     window.setTimeout(() => setToast(""), 1800);
   };
 
   const renameCharacter = (characterId: string, name: string) => {
     const cleanName = name.trim().slice(0, 40);
-    if (!cleanName) return;
+    if (!cleanName || state.characters.find((character) => character.id === characterId)?.name === cleanName) return;
     commitState((current) => ({
       ...current,
       characters: current.characters.map((character) => character.id === characterId ? { ...character, name: cleanName } : character),
@@ -2215,27 +2212,6 @@ export default function App() {
 
         {tab === "progress" && (
           <section className="page progress-page">
-            {state.characters.length > 1 && <article className="character-dashboard panel">
-              <div className="character-dashboard-top">
-                <div><span className="eyebrow"><Users size={15} /> {tx("PERSONAJES", "CHARACTERS")}</span><h2>{isTeamMode ? tx("Registro compartido del equipo", "Shared team tracking") : `${tx("Jugando con", "Playing as")} ${activeCharacter.name}`}</h2></div>
-                <div className="tracking-mode-switch" aria-label={tx("Modo de registro", "Tracking mode")}>
-                  <button type="button" className={!isTeamMode ? "selected" : ""} onClick={() => setTrackingMode("solo")}><UserRound size={16} /> {tx("Solitario", "Solo")}</button>
-                  <button type="button" className={isTeamMode ? "selected team" : ""} onClick={() => setTrackingMode("team")}><Users size={16} /> {tx("Equipo", "Team")}</button>
-                </div>
-              </div>
-              <div className="character-progress-list">
-                {characterSummaries.map((summary) => {
-                  const selected = isTeamMode ? state.teamMemberIds.includes(summary.character.id) : summary.character.id === activeCharacter.id;
-                  return <button type="button" key={summary.character.id} className={selected ? "selected" : ""} onClick={() => isTeamMode ? toggleTeamMember(summary.character.id) : selectCharacter(summary.character.id)}>
-                    <span className="character-avatar"><UserRound size={17} /></span>
-                    <span className="character-progress-copy"><strong>{summary.character.name}</strong><small>{summary.points} {tx("puntos", "points")} · {summary.chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((summary.points / target) * 100))}%` }} /></span></span>
-                    {isTeamMode && <span className={`team-member-check ${selected ? "selected" : ""}`}>{selected ? <Check size={14} /> : <Plus size={14} />}</span>}
-                  </button>;
-                })}
-              </div>
-              {isTeamMode && <div className={`team-guidance ${teamReady ? "ready" : "warning"}`}><Users size={17} /><span><strong>{state.teamMemberIds.length} {tx("personajes en este equipo.", "characters on this team.")}</strong>{teamReady ? tx(" Cada recompensa se suma una vez a todos los seleccionados.", " Each reward is added once to every selected character.") : tx(" Selecciona al menos dos para comenzar.", " Select at least two to begin.")}</span><button type="button" className="secondary compact" onClick={startNewTeamCount}><RotateCcw size={15} /> {tx("Nuevo conteo en 0", "New count at 0")}</button></div>}
-            </article>}
-
             <div className="hero-grid">
               <article className="progress-hero panel">
                 <div className="hero-copy">
@@ -2261,6 +2237,34 @@ export default function App() {
                     <div className="mini-stats"><span><small>{tx("Promedio", "Average")}</small><strong>{stats.count ? stats.average.toFixed(1) : "—"}</strong></span><span><small>{tx("Muestras", "Samples")}</small><strong>{stats.count}</strong></span></div>
               </article>
             </div>
+
+            <article className="character-dashboard reward-character-panel panel">
+              <div className="character-dashboard-top">
+                {isTeamMode
+                  ? <h2>{tx("Personajes que reciben los puntos", "Characters receiving points")}</h2>
+                  : <CharacterSelect characters={state.characters} value={activeCharacter.id} label={tx("Sumar puntos a", "Add points to")} onSelect={selectCharacter} />}
+                <div className="reward-character-actions">
+                  {state.characters.length > 1 && <div className="tracking-mode-switch" role="group" aria-label={tx("Modo de registro", "Tracking mode")}>
+                    <button type="button" className={!isTeamMode ? "selected" : ""} aria-pressed={!isTeamMode} onClick={() => setTrackingMode("solo")}><UserRound size={16} /> {tx("Solitario", "Solo")}</button>
+                    <button type="button" className={isTeamMode ? "selected team" : ""} aria-pressed={isTeamMode} onClick={() => setTrackingMode("team")}><Users size={16} /> {tx("Equipo", "Team")}</button>
+                  </div>}
+                  <button type="button" className="secondary compact" onClick={() => setTab("characters")}><UserPlus size={16} /> {tx("Gestionar personajes", "Manage characters")}</button>
+                </div>
+              </div>
+              {isTeamMode && <>
+                <div className="character-progress-list" role="group" aria-label={tx("Integrantes del equipo", "Team members")}>
+                  {characterSummaries.map((summary) => {
+                    const selected = state.teamMemberIds.includes(summary.character.id);
+                    return <button type="button" key={summary.character.id} className={selected ? "selected" : ""} aria-pressed={selected} onClick={() => toggleTeamMember(summary.character.id)}>
+                      <span className="character-avatar"><UserRound size={17} aria-hidden="true" /></span>
+                      <span className="character-progress-copy"><strong>{summary.character.name}</strong><small>{pointsLabel(summary.points, language)} · {summary.chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((summary.points / target) * 100))}%` }} /></span></span>
+                      <span className={`team-member-check ${selected ? "selected" : ""}`} aria-hidden="true">{selected ? <Check size={14} /> : <Plus size={14} />}</span>
+                    </button>;
+                  })}
+                </div>
+                <div className={`team-guidance ${teamReady ? "ready" : "warning"}`}><Users size={17} aria-hidden="true" /><span><strong>{state.teamMemberIds.length} {tx("personajes en este equipo.", "characters on this team.")}</strong>{teamReady ? tx(" Cada recompensa se suma una vez a todos los seleccionados.", " Each reward is added once to every selected character.") : tx(" Selecciona al menos dos para comenzar.", " Select at least two to begin.")}</span><button type="button" className="secondary compact" onClick={startNewTeamCount}><RotateCcw size={15} /> {tx("Nuevo conteo en 0", "New count at 0")}</button></div>
+              </>}
+            </article>
 
             <ActivityMapBoard activities={state.catalog.proActivities} vision={selectedVision} language={language} onViewVision={() => setTab("vision")} renderActivity={(activity, vision, crateLabel) => <ActivityCard
                 key={`${vision?.id ?? "map"}:${activity.id}`}
@@ -2373,9 +2377,13 @@ export default function App() {
             <article className="character-manager panel">
               <div className="panel-title"><div><span className="eyebrow"><Users size={15} /> {tx("PERSONAJES", "CHARACTERS")}</span><h2>{tx("Perfiles de juego", "Game profiles")}</h2></div><span className="character-limit">{state.characters.length} / 12</span></div>
               <p>{tx("La aplicación siempre abre en Solitario. Cada personaje conserva sus puntos, porcentaje e historial; en Equipo, una recompensa se suma a todos los integrantes seleccionados.", "The app always opens in Solo mode. Each character keeps their own points, percentage, and history; in Team mode, one reward is added to every selected member.")}</p>
+              <div className="character-setup">
+                <CharacterSelect characters={state.characters} value={activeCharacter.id} label={tx("Personaje activo", "Active character")} onSelect={selectCharacter} />
+                <small>{tx("Es el mismo personaje que verás en Módulos y al sumar puntos en Solitario.", "This is the same character shown in Mods and when adding points in Solo mode.")}</small>
+              </div>
               <form className="character-add" onSubmit={(event) => { event.preventDefault(); addCharacter(); }}>
-                <label>{tx("Nuevo personaje", "New character")}<input value={newCharacterName} maxLength={40} placeholder={tx("Nombre dentro del juego", "In-game name")} onChange={(event) => setNewCharacterName(event.target.value)} /></label>
-                <button type="submit" className="primary" disabled={state.characters.length >= 12}><UserPlus size={17} /> {tx("Agregar personaje", "Add character")}</button>
+                <label>{tx("Nuevo personaje", "New character")}<input value={newCharacterName} required maxLength={40} placeholder={tx("Nombre dentro del juego", "In-game name")} onChange={(event) => setNewCharacterName(event.target.value)} /></label>
+                <button type="submit" className="primary" disabled={!newCharacterName.trim() || state.characters.length >= 12}><UserPlus size={17} /> {tx("Crear y seleccionar", "Create and select")}</button>
               </form>
               <div className="character-manager-list">
                 {state.characters.map((character, index) => {
@@ -2385,17 +2393,12 @@ export default function App() {
                     <label>{tx("Nombre", "Name")}<input defaultValue={character.name} maxLength={40} onBlur={(event) => renameCharacter(character.id, event.target.value.trim() || character.name)} /></label>
                     <span className="character-manager-stats"><strong>{summary?.points ?? 0} {tx("puntos", "points")}</strong><small>{(summary?.chance ?? 0).toFixed(1)}% {tx("estimado", "estimated")}</small></span>
                     {index === 0 && <span className="main-character-badge">{tx("PRINCIPAL", "MAIN")}</span>}
-                    <button type="button" className="character-delete" disabled={state.characters.length <= 1} aria-label={`Eliminar ${character.name}`} onClick={() => removeCharacter(character.id)}><Trash2 size={16} /></button>
+                    <button type="button" className="character-delete" disabled={state.characters.length <= 1} aria-label={tx(`Eliminar ${character.name}`, `Delete ${character.name}`)} onClick={() => removeCharacter(character.id)}><Trash2 size={16} /></button>
                   </div>;
                 })}
               </div>
             </article>
 
-            {state.characters.length > 1 && <article className="character-dashboard panel">
-              <div className="character-dashboard-top"><div><span className="eyebrow"><Users size={15} /> REGISTRO ACTUAL</span><h2>{isTeamMode ? "Equipo" : `Solitario · ${activeCharacter.name}`}</h2></div><div className="tracking-mode-switch"><button type="button" className={!isTeamMode ? "selected" : ""} onClick={() => setTrackingMode("solo")}><UserRound size={16} /> Solitario</button><button type="button" className={isTeamMode ? "selected team" : ""} onClick={() => setTrackingMode("team")}><Users size={16} /> Equipo</button></div></div>
-              <div className="character-progress-list">{characterSummaries.map((summary) => { const selected = isTeamMode ? state.teamMemberIds.includes(summary.character.id) : summary.character.id === activeCharacter.id; return <button type="button" key={summary.character.id} className={selected ? "selected" : ""} onClick={() => isTeamMode ? toggleTeamMember(summary.character.id) : selectCharacter(summary.character.id)}><span className="character-avatar"><UserRound size={17} /></span><span className="character-progress-copy"><strong>{summary.character.name}</strong><small>{summary.points} puntos · {summary.chance.toFixed(1)}% estimado</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((summary.points / target) * 100))}%` }} /></span></span>{isTeamMode && <span className={`team-member-check ${selected ? "selected" : ""}`}>{selected ? <Check size={14} /> : <Plus size={14} />}</span>}</button>; })}</div>
-              {isTeamMode && <div className={`team-guidance ${teamReady ? "ready" : "warning"}`}><Users size={17} /><span><strong>{state.teamMemberIds.length} personajes seleccionados.</strong>{teamReady ? " Cada recompensa se suma a todos." : " Elige al menos dos."}</span><button type="button" className="secondary compact" onClick={startNewTeamCount}><RotateCcw size={15} /> Nuevo conteo en 0</button></div>}
-            </article>}
           </section>
         )}
 
@@ -2431,7 +2434,7 @@ export default function App() {
           </section>
         )}
 
-        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeCharacterMods} characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectModCharacter} onChange={updateModRecords} /> : (
+        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeCharacterMods} characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectCharacter} onManageCharacters={() => setTab("characters")} onChange={updateModRecords} /> : (
           <section className="page shiny-page"><div className="empty-card shiny-catalog-loading"><RefreshCw size={28} /><strong>{shinyCatalogError || tx("Cargando la colección de módulos…", "Loading the mod collection…")}</strong>{shinyCatalogError && <button type="button" className="secondary compact" onClick={() => { setShinyCatalogError(""); setShinyCatalogAttempt(current => current + 1); }}>{tx("Reintentar", "Retry")}</button>}</div></section>
         ))}
 
