@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Gem, Moon, Snowflake, Swords, Waves } from "lucide-react";
 import type { Activity, ActivityMapId, Vision } from "./model";
+import { ECHO_WAR_NAME } from "./model";
 import { activitiesByMap, isPrimeWarCrate, PRIME_WAR_CRATES, PRIME_WAR_DIFFICULTIES, primeWarCrateId, type PrimeWarDifficulty } from "./activityMaps";
 import type { UiLanguage } from "./i18n";
 import { activityMapName, primeWarCrateName, primeWarDifficultyName } from "./gameNames";
@@ -25,7 +26,7 @@ export default function ActivityMapBoard({ activities, vision, language, renderA
   const resonanceActive = vision?.id === "resonance";
   const wheelActivities = vision?.activities ?? [];
   const wheelGroups = resonanceActive ? [
-    { id: "echo", title: english ? "The Echo" : "El Eco", activities: wheelActivities.filter((activity) => activity.id.startsWith("echo-war-")) },
+    { id: "echo", title: english ? ECHO_WAR_NAME.en : ECHO_WAR_NAME.es, activities: wheelActivities.filter((activity) => activity.id.startsWith("echo-war-")) },
     { id: "movements", title: english ? "Resonant Movements" : "Movimientos Resonantes", activities: wheelActivities.filter((activity) => activity.id.startsWith("movement-")) },
     { id: "other", title: english ? "Other rewards" : "Otras recompensas", activities: wheelActivities.filter((activity) => !activity.id.startsWith("echo-war-") && !activity.id.startsWith("movement-")) },
   ].filter((group) => group.activities.length > 0) : [];
@@ -64,6 +65,7 @@ export default function ActivityMapBoard({ activities, vision, language, renderA
           {wheelGroups.map((group) => (
             <section key={group.id} className={`vision-reward-block reward-block-${group.id}`} aria-labelledby={`wheel-rewards-${group.id}`}>
               <h3 id={`wheel-rewards-${group.id}`}>{group.title}</h3>
+              {group.id === "movements" && <small>{english ? "Always available" : "Siempre disponibles"}</small>}
               <div className="activity-grid compact-activity-grid vision-reward-grid">{group.activities.map((activity) => renderActivity(activity, vision))}</div>
             </section>
           ))}

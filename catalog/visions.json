@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": 67,
-  "updatedAt": "2026-11-20T22:25:37.031Z",
+  "catalogVersion": 68,
+  "updatedAt": "2026-12-03T03:46:15.727Z",
   "updatedBy": "OscarD0823",
   "boxTargetPoints": 1000,
   "eventTiming": {
     "selectedVisionId": "resonance",
     "waitMinutes": 30,
     "activeMinutes": 30,
-    "transitionDelayMilliseconds": 50,
-    "transitionDelaySeconds": 0.05,
-    "phaseStartedAt": "2026-11-19T00:15:05.500Z",
+    "transitionDelayMilliseconds": 0,
+    "transitionDelaySeconds": 0,
+    "phaseStartedAt": "2026-11-19T00:30:05.500Z",
     "phase": "active",
-    "updatedAt": "2026-11-19T00:31:29.914Z",
+    "updatedAt": "2026-12-03T03:46:15.727Z",
     "updatedBy": "OscarD0823"
   },
   "proActivities": [

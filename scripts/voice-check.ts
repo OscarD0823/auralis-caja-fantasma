@@ -25,7 +25,7 @@ for (const { code, locale } of UI_LANGUAGES) {
   assert(!formatVoiceMessage(code, localized.message, 2).includes("{minutes}"));
   const resonance = voiceSchedule({ ...settings, uiLanguage: code, selectedVisionId: "resonance" }, now);
   assert(resonance.enabled);
-  assert(resonance.message.includes(code === "es" ? "Resonancia discordante" : "Dissonant Resonance"));
+  assert(resonance.message.includes(code === "es" ? "Guerra del Eco" : "Echo War"));
 }
 assert(schedule.singularMessage.endsWith("1 minuto."));
 const makeVoice = (lang: string, localService: boolean) => ({ lang, localService }) as SpeechSynthesisVoice;

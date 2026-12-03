@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import catalogData from "../catalog/visions.json" with { type: "json" };
-import { activityRewardPoints, applyRemoteCatalog, applyScheduledVision, computeCycle, echoPortalCountdown, sharedVisionId, upcomingVision, validateCatalog, visionSeasonChange, type Catalog } from "../src/model.ts";
+import { activityRewardPoints, applyRemoteCatalog, applyScheduledVision, computeCountdownTransition, computeCycle, echoWarPortalStatus, overlayVisionName, sharedVisionId, upcomingVision, validateCatalog, visionSeasonChange, type Catalog } from "../src/model.ts";
 import { initialState, loadState, personalSyncPayload, STORAGE_KEY } from "../src/storage.ts";
 import { voiceSchedule } from "../src/voice.ts";
 import { RESONANCE_HELP_UPDATE, visionHelpAt } from "../src/visionHelp.ts";
@@ -9,7 +9,10 @@ const catalog = catalogData as Catalog;
 const resonance = catalog.visions.find(vision => vision.id === "resonance")!;
 const changeAt = Date.parse("2026-11-18T23:00:00.000Z");
 const observedAt = Date.parse("2026-11-19T00:35:57.734Z");
+const oldNormalStart = "2026-11-19T00:15:05.500Z";
 const minute = 60_000;
+const opening = Date.parse("2026-12-03T03:30:05.500Z");
+const closing = opening + 30 * minute;
 const previousCatalog = structuredClone(catalog);
 previousCatalog.catalogVersion = 62;
 previousCatalog.eventTiming = {
@@ -49,27 +52,44 @@ assert.equal(changed.settings.lastVoiceAlertPhaseStartedAt, undefined);
 assert.deepEqual(personalSyncPayload(changed), personalSyncPayload(state), "La transición no puede borrar o reescribir progreso.");
 assert.strictEqual(applyScheduledVision(changed, changeAt + 1), changed, "La transición debe ser idempotente.");
 assert.equal(applyScheduledVision(JSON.parse(JSON.stringify(state)), changeAt + 10 * 86_400_000).settings.selectedVisionId, "resonance", "Una instalación sin conexión debe cambiar al reabrir después de la fecha.");
-const updated = applyRemoteCatalog(state, catalog, observedAt);
+const oldResonanceCatalog = structuredClone(catalog);
+oldResonanceCatalog.catalogVersion = 67;
+oldResonanceCatalog.eventTiming = {
+  ...catalog.eventTiming!,
+  phaseStartedAt: oldNormalStart,
+  updatedAt: "2026-11-19T00:31:29.914Z",
+};
+const oldResonance = applyRemoteCatalog(state, oldResonanceCatalog, observedAt);
+const measuredCycle = computeCycle(oldResonance.settings, observedAt);
+assert.equal(measuredCycle.phase, "active");
+assert.equal(Math.ceil(measuredCycle.remainingMs / 1000), 9 * 60 + 8, "La referencia anterior conserva la lectura original del juego.");
+const updated = applyRemoteCatalog(oldResonance, catalog, opening);
 assert.equal(updated.settings.selectedVisionId, "resonance");
 assert.deepEqual(personalSyncPayload(updated), personalSyncPayload(state));
 const offline = initialState().settings;
 assert.equal(offline.phaseStartedAt, updated.settings.phaseStartedAt, "Una instalación nueva usa la referencia incluida aunque arranque sin conexión.");
-const measuredCycle = computeCycle(offline, observedAt);
-assert.equal(measuredCycle.phase, "active");
-assert.equal(Math.ceil(measuredCycle.remainingMs / 1000), 9 * 60 + 8, "El reloj coincide con la lectura de tiempo restante en el juego.");
+assert.equal(Date.parse(offline.phaseStartedAt), Date.parse(oldNormalStart) + 15 * minute, "El ancla es la última apertura sincronizada del portal.");
 assert.equal(offline.activeMinutes, 30);
 assert.equal(offline.waitMinutes, 30);
-const activeEnd = Date.parse(measuredCycle.phaseEndsAt);
-const activeStart = activeEnd - 30 * minute;
-assert.equal(echoPortalCountdown(resonance, computeCycle(offline, activeStart), 30), 15 * minute);
-assert.equal(echoPortalCountdown(resonance, computeCycle(offline, activeStart + 15 * minute), 30), 0);
-assert.equal(computeCycle(offline, activeEnd).phase, "waiting");
-assert.equal(echoPortalCountdown(resonance, computeCycle(offline, activeEnd), 30), 45 * minute);
-assert.equal(echoPortalCountdown(catalog.visions.find(vision => vision.id === "gravity"), computeCycle(offline, activeEnd), 30), undefined);
-assert.equal(computeCycle(offline, activeEnd + 30 * minute).phase, "active");
+for (const [at, phase, remainingMs] of [
+  [opening - 1, "waiting", 1],
+  [opening, "active", 30 * minute],
+  [closing - 1, "active", 1],
+  [closing, "waiting", 30 * minute],
+  [opening + 60 * minute, "active", 30 * minute],
+] as const) {
+  const cycle = computeCycle(offline, at);
+  assert.equal(cycle.phase, phase);
+  assert.equal(cycle.remainingMs, remainingMs);
+  assert.equal(computeCountdownTransition(offline, at).active, false);
+}
+assert.equal(overlayVisionName(resonance, "spanish"), "Guerra del Eco");
+assert.equal(overlayVisionName(resonance, "english"), "Echo War");
+assert.equal(echoWarPortalStatus("waiting", false), "Abre en");
+assert.equal(echoWarPortalStatus("active", true), "Closes in");
 const savedStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 try {
-  const savedState = { ...state, settings: { ...state.settings, phaseStartedAt: previousCatalog.eventTiming.phaseStartedAt, sharedTimingUpdatedAt: "2030-01-01T00:00:00.000Z" } };
+  const savedState = { ...oldResonance, settings: { ...oldResonance.settings, sharedTimingUpdatedAt: "2030-01-01T00:00:00.000Z" } };
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: { getItem: (key: string) => key === STORAGE_KEY ? JSON.stringify(savedState) : null },
@@ -91,10 +111,14 @@ assert.equal(sharedVisionId(noTiming, "gravity", changeAt), "resonance");
 assert.equal(voiceSchedule(state.settings, changeAt - minute, previousCatalog).expiresAt, changeAt);
 assert.equal(voiceSchedule(state.settings, changeAt, previousCatalog).enabled, false, "No debe quedar un aviso de Gravedad al rotar a una rueda sin horario publicado.");
 assert.equal(voiceSchedule({ ...state.settings, voiceNotificationsEnabled: true, phase: "waiting", phaseStartedAt: new Date(changeAt - 25 * minute).toISOString(), waitMinutes: 30 }, changeAt - 1, previousCatalog).enabled, false, "Tampoco debe anunciar antes del cambio un evento de Gravedad que empezaría después.");
-const newVoice = voiceSchedule({ ...updated.settings, voiceNotificationsEnabled: true, uiLanguage: "es" }, activeEnd, catalog);
+const voiceSettings = { ...updated.settings, voiceNotificationsEnabled: true, uiLanguage: "es" as const };
+const newVoice = voiceSchedule(voiceSettings, closing, catalog);
 assert.equal(newVoice.enabled, true);
-assert.equal(newVoice.nextStartAt, activeEnd + 30 * minute);
-assert.equal(newVoice.singularMessage, "Atención. Resonancia discordante comienza en 1 minuto.");
+assert.equal(newVoice.nextStartAt, opening + 60 * minute);
+assert.equal(newVoice.repeatMs, 60 * minute);
+assert.equal(newVoice.singularMessage, "Atención. La Guerra del Eco comienza en 1 minuto.");
+assert.equal(voiceSchedule(voiceSettings, opening - minute, catalog).nextStartAt, opening);
+assert.equal(voiceSchedule(voiceSettings, opening, catalog).nextStartAt, opening + 60 * minute);
 assert.equal(resonance.cycleConfirmed, true);
 const helpAt = Date.parse("2026-12-02T23:00:00.000Z");
 assert.strictEqual(visionHelpAt(resonance, helpAt - 1).information, resonance.information);
@@ -118,4 +142,4 @@ for (const startsAt of ["malformed", "2026-11-18T23:00:00"]) {
   bad.visions.at(-1)!.startsAt = startsAt;
   assert.equal(validateCatalog(bad), false, "La fecha debe contener una zona horaria explícita.");
 }
-console.log("Rueda: cambio al mantenimiento, hora del juego, portal del Eco, avisos, carga sin conexión y puntos conservados.");
+console.log("Rueda: migración de Resonancia, apertura y cierre del Eco, avisos, carga sin conexión y puntos conservados.");

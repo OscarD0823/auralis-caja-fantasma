@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
-import { Box, GripHorizontal, Music2, X, Zap } from "lucide-react";
+import { Box, GripHorizontal, X, Zap } from "lucide-react";
 import { GRAVITY_EVENT_IMAGE_A, GRAVITY_EVENT_IMAGE_B, GRAVITY_WHALE_BOSS_IMAGE, LUNAR_EVENT_IMAGE, SYMBIOSIS_EVENT_IMAGE } from "./assets";
 import type { GravityWhaleSnapshot, OverlayCounterStyle, OverlayNameMode, OverlayShape, Vision, WhaleCounterStyle } from "./model";
-import { formatCompactDuration, formatDuration, overlayVisionName } from "./model";
+import { echoWarPortalStatus, formatCompactDuration, formatDuration, overlayVisionName } from "./model";
 import { OVERLAY_SHAPE_SIZES, OVERLAY_WHALE_WIDTH, overlayDesignSize, whaleCounterLayoutWithinWindow, whaleCounterScaleWithinWindow, whaleScaleWithinWindow } from "./overlayGeometry";
 
 export { OVERLAY_WHALE_HEIGHT, OVERLAY_WHALE_WIDTH, overlayDesignSize, whaleCounterLayoutWithinWindow, whaleCounterScaleWithinWindow, whaleScaleWithinWindow } from "./overlayGeometry";
@@ -14,7 +14,6 @@ type Props = {
   progress: number;
   transitionRemainingMs?: number;
   whale: GravityWhaleSnapshot;
-  echoPortalMs?: number;
   addonScale: number;
   whaleCounterScale: number;
   whaleCounterStyle: WhaleCounterStyle;
@@ -28,7 +27,7 @@ type Props = {
   interactive?: boolean;
 };
 
-export default function OverlayVisual({ vision, phase, remainingMs, progress, transitionRemainingMs = 0, whale, echoPortalMs, addonScale, whaleCounterScale, whaleCounterStyle, whaleShowTime, shape, counterStyle, nameMode, customName, onClose, preview = false, interactive = true }: Props) {
+export default function OverlayVisual({ vision, phase, remainingMs, progress, transitionRemainingMs = 0, whale, addonScale, whaleCounterScale, whaleCounterStyle, whaleShowTime, shape, counterStyle, nameMode, customName, onClose, preview = false, interactive = true }: Props) {
   const remainingWhalePercent = Math.max(0, Math.min(100, Math.round((1 - whale.progress) * 100)));
   const beamCounter = whaleCounterStyle === "beam";
   const normalizedAddonScale = whaleScaleWithinWindow(addonScale, shape);
@@ -42,7 +41,10 @@ export default function OverlayVisual({ vision, phase, remainingMs, progress, tr
   const displayedMs = transitionActive ? transitionRemainingMs : remainingMs;
   const cycleReady = vision?.cycleConfirmed !== false;
   const timer = !cycleReady ? "Por confirmar" : counterStyle === "compact" ? formatCompactDuration(displayedMs) : formatDuration(displayedMs);
-  const english = nameMode === "english";
+  const title = !cycleReady ? eventName
+    : transitionActive ? "Preparando próximo contador"
+    : vision?.id === "resonance" ? `${eventName} · ${echoWarPortalStatus(phase, nameMode === "english")}`
+    : phase === "active" ? `${eventName} activa` : `Próxima ${eventName}`;
   const visualStyle = {
     "--overlay-main-width": `${designSize.width - 8}px`,
     "--overlay-main-height": `${designSize.height - 8}px`,
@@ -50,7 +52,7 @@ export default function OverlayVisual({ vision, phase, remainingMs, progress, tr
   } as CSSProperties;
 
   return <div style={visualStyle} className={`overlay-visual ${phase} vision-${vision?.id ?? "none"} shape-${shape} counter-${counterStyle} ${transitionActive ? "transitioning" : ""} ${whale.visible ? "with-whale" : ""} ${preview ? "preview" : ""}`}>
-    <section className="overlay-main-shell" aria-label="Contador de Rueda Visional">
+    <section className="overlay-main-shell" aria-label={title}>
       <div className="overlay-event-scene" aria-hidden="true">
         {vision?.id === "lunar" && <img className="overlay-scene-image lunar" src={LUNAR_EVENT_IMAGE} alt="" />}
         {vision?.id === "symbiosis" && <img className="overlay-scene-image symbiosis" src={SYMBIOSIS_EVENT_IMAGE} alt="" />}
@@ -59,19 +61,11 @@ export default function OverlayVisual({ vision, phase, remainingMs, progress, tr
       <span className="overlay-event-vignette" aria-hidden="true" />
       <div className="overlay-content">
         <div className="overlay-icon">{phase === "active" ? <Zap size={23} /> : <Box size={23} />}</div>
-        <div className="overlay-copy"><span>{!cycleReady ? eventName : transitionActive ? "Preparando próximo contador" : phase === "active" ? `${eventName} activa` : `Próxima ${eventName}`}</span>{counterStyle === "ring" ? <div className="overlay-timer-ring"><strong>{timer}</strong></div> : <strong>{timer}</strong>}</div>
+        <div className="overlay-copy"><span>{title}</span>{counterStyle === "ring" ? <div className="overlay-timer-ring"><strong>{timer}</strong></div> : <strong>{timer}</strong>}</div>
         {interactive && <GripHorizontal className="overlay-grip" size={18} />}
         {interactive && <button type="button" aria-label={preview ? "Vista previa del botón cerrar" : "Cerrar y desactivar contador"} onClick={onClose}><X size={15} /></button>}
       </div>
     </section>
-
-    {echoPortalMs !== undefined && (
-      <section className="overlay-echo-stage" aria-label={english ? "Echo portal" : "Portal del Eco"}>
-        <Music2 size={14} aria-hidden="true" />
-        <span>{english ? "The Echo" : "El Eco"}</span>
-        <strong>{echoPortalMs === 0 ? (english ? "Has appeared" : "Ya apareció") : formatDuration(echoPortalMs)}</strong>
-      </section>
-    )}
 
     {whale.visible && <section style={{ width: (OVERLAY_WHALE_WIDTH - 8) * normalizedAddonScale, height: whaleShowTime && !beamCounter ? whaleLayout.stageHeight : Math.ceil((150 - 4) * normalizedAddonScale) } as CSSProperties} className={`overlay-whale-stage whale-counter-${whaleCounterStyle} counter-placement-${whaleLayout.placement} ${whaleShowTime ? "with-time" : "beam-only"} ${whale.departing ? "departing" : "engaged"}`} aria-label={whale.departing ? "El Riftwalker se retira" : whaleShowTime ? `Riftwalker activo durante ${formatDuration(whale.remainingMs)}` : "Riftwalker activo con rayo de progreso"}>
       <div className="overlay-whale-canvas" style={{ top: whaleLayout.canvasOffset, transform: `translateX(-50%) scale(${normalizedAddonScale})` }}>

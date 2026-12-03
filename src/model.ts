@@ -234,7 +234,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.35.0";
+export const APP_VERSION = "1.35.1";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
@@ -354,14 +354,6 @@ export function computeCountdownTransition(settings: Settings, now = Date.now())
   const elapsedWaitingMs = Math.max(0, waitMs - cycle.remainingMs);
   const remainingMs = Math.max(0, delayMs - elapsedWaitingMs);
   return { active: remainingMs > 0, remainingMs, progress: Math.min(1, elapsedWaitingMs / delayMs) };
-}
-
-export function echoPortalCountdown(vision: Vision | undefined, cycle: Pick<CycleSnapshot, "phase" | "remainingMs">, activeMinutes: number) {
-  if (vision?.id !== "resonance" || vision.cycleConfirmed === false || activeMinutes <= 15) return undefined;
-  const opensAfterMs = 15 * 60_000;
-  if (cycle.phase === "waiting") return cycle.remainingMs + opensAfterMs;
-  const elapsedMs = activeMinutes * 60_000 - cycle.remainingMs;
-  return Math.max(0, opensAfterMs - elapsedMs);
 }
 
 export function resolveTransitionDelayMilliseconds(
@@ -516,9 +508,16 @@ export function formatCompactDuration(milliseconds: number) {
   return `${minutes}m ${rest.toString().padStart(2, "0")}s`;
 }
 
+export const ECHO_WAR_NAME = { es: "Guerra del Eco", en: "Echo War" } as const;
+
+export function echoWarPortalStatus(phase: CycleSnapshot["phase"], english: boolean) {
+  return phase === "active" ? (english ? "Closes in" : "Cierra en") : (english ? "Opens in" : "Abre en");
+}
+
 export function overlayVisionName(vision: Vision | undefined, mode: OverlayNameMode, customName = "") {
-  const fallback = vision?.name?.trim() || "Rueda Visional";
   if (mode === "custom" && customName.trim()) return customName.trim().slice(0, 40);
+  if (vision?.id === "resonance") return ECHO_WAR_NAME[mode === "english" ? "en" : "es"];
+  const fallback = vision?.name?.trim() || "Rueda Visional";
   if (mode === "english") return vision?.englishName?.trim() || fallback;
   return fallback;
 }

@@ -16,7 +16,7 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.35.0 · Personajes en puntos y formas de puntero.** Cambia el personaje junto al total de puntos en Caja. El puntero tiene seis formas con vista previa y color personalizable en Windows y Android. [Qué cambió](docs/versiones/NOTAS-VERSION-1.35.0.md) · [Historial de versiones](docs/versiones/).
+**1.35.1 · Contador de la Guerra del Eco.** El reloj de Resonancia discordante muestra cuánto falta para que el portal abra o cierre. Los Movimientos Resonantes están disponibles durante todo el día. [Qué cambió](docs/versiones/NOTAS-VERSION-1.35.1.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 

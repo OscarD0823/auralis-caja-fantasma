@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { localeForLanguage, type UiLanguage } from "./i18n.ts";
-import { clampNumber, computeCycle, sharedVisionId, upcomingVision, type Catalog, type Settings } from "./model.ts";
+import { clampNumber, computeCycle, ECHO_WAR_NAME, sharedVisionId, upcomingVision, type Catalog, type Settings } from "./model.ts";
 import { runtimePlatform } from "./runtimePlatform.ts";
 
 export const VOICE_MESSAGES: Record<UiLanguage, { test: string; alert: string; gravity: string }> = {
@@ -40,7 +40,7 @@ export function voiceSchedule(settings: Settings, now = Date.now(), catalog?: Ca
   const language = settings.uiLanguage;
   const wording = VOICE_MESSAGES[language];
   const visionName = visionId === "resonance"
-    ? language === "es" ? vision?.name ?? "Resonancia discordante" : vision?.englishName ?? "Dissonant Resonance"
+    ? language === "es" ? `La ${ECHO_WAR_NAME.es}` : ECHO_WAR_NAME.en
     : wording.gravity;
   const message = wording.alert.replace("{vision}", visionName);
   return {

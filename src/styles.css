@@ -817,6 +817,7 @@ html.overlay-document, body.overlay-document, body.overlay-document #root { over
 .overlay-copy { flex: 1; min-width: 0; }
 .overlay-copy span, .overlay-copy strong { display: block; }
 .overlay-copy span { overflow: hidden; color: var(--cyan); font-size: 9px; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; white-space: nowrap; text-overflow: ellipsis; }
+.vision-resonance .overlay-copy > span { white-space: normal; }
 .overlay-copy strong { margin-top: 4px; color: #f0ffff; text-shadow: 0 2px 12px rgba(0, 0, 0, .68); font: 800 26px/1 "Space Grotesk", "Segoe UI", sans-serif; letter-spacing: -.025em; }
 .overlay-timer-ring { position: relative; width: 66px; height: 66px; flex: none; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(currentColor var(--overlay-progress, 0deg), rgba(205, 238, 241, .12) 0); box-shadow: 0 0 18px rgba(83, 188, 255, .14); }
 .overlay-timer-ring::before { content: ""; position: absolute; inset: 5px; border-radius: inherit; background: rgba(3, 17, 27, .9); }
@@ -836,8 +837,6 @@ html.overlay-document, body.overlay-document, body.overlay-document #root { over
 .overlay-grip { flex: none; color: rgba(188, 219, 222, .45); filter: drop-shadow(0 1px 3px #000); }
 .overlay-visual button { flex: none; width: 27px; height: 27px; padding: 0; border: 1px solid rgba(173, 215, 220, .12); border-radius: 8px; display: grid; place-items: center; color: #9cb4b9; background: rgba(3, 15, 23, .62); cursor: pointer; }
 .overlay-visual.preview button { pointer-events: none; }
-.overlay-echo-stage { width: min(230px, var(--overlay-main-width)); height: 27px; margin-top: 5px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid rgba(92, 225, 210, .3); border-radius: 9px; background: #071a26; color: var(--cyan); font-size: 12px; }
-.overlay-echo-stage strong { margin-left: auto; color: #ecffff; font-variant-numeric: tabular-nums; }
 .overlay-whale-stage { position: relative; z-index: 2; flex: none; margin-top: -2px; pointer-events: none; transition: width .3s ease, height .3s ease; }
 .overlay-whale-canvas { position: absolute; left: 50%; top: 0; width: 512px; height: 146px; transform-origin: top center; transition: transform .3s ease; }
 .overlay-whale-motion { position: absolute; inset: 0; overflow: hidden; contain: layout paint style; isolation: isolate; }

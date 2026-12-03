@@ -27,7 +27,6 @@ import {
   Mail,
   Minus,
   MonitorUp,
-  Music2,
   Plus,
   RadioTower,
   RefreshCw,
@@ -71,6 +70,7 @@ import {
   AUTHOR_PROFILE_URL,
   CHARACTER_LIMIT,
   DEFAULT_CHARACTER_ID,
+  ECHO_WAR_NAME,
   POINTER_SHAPES,
   REWARD_PHASES,
   REMOTE_CATALOG_URL,
@@ -93,7 +93,7 @@ import {
   computeGravityWhale,
   createId,
   detachCharacterFromActions,
-  echoPortalCountdown,
+  echoWarPortalStatus,
   formatCompactDuration,
   formatDuration,
   gameDayKey,
@@ -219,6 +219,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.35.1", date: "2 de diciembre de 2026", title: "Contador de la Guerra del Eco", items: ["Los Movimientos Resonantes están disponibles todo el día.", "La Guerra del Eco alterna 30 minutos de espera y 30 minutos abierta. El reloj indica cuándo abre o cierra el portal."] },
   { version: "1.35.0", date: "28 de noviembre de 2026", title: "Cambiar personaje en puntos y formas de puntero", items: ["Cambiar personaje aparece junto al total de puntos y permite ir a crear otro perfil.", "El puntero ofrece Punto, Cruz, Mira abierta, Aro, Rombo y Aro con punto en Windows y Android. Cada forma usa tu color elegido."] },
   { version: "1.34.0", date: "28 de noviembre de 2026", title: "Selector de personaje y ayuda del Eco", items: ["Personajes, Módulos y Caja comparten la selección del personaje activo. Al crear uno nuevo queda activo de inmediato.", "La ayuda de Resonancia discordante muestra de forma automática las reglas anunciadas al comenzar el mantenimiento del 2 de diciembre."] },
   { version: "1.33.0", date: "28 de noviembre de 2026", title: "Módulos por personaje", items: ["Elige un personaje desde Módulos para ver sus niveles, intentos y brillantes.", "Tus registros anteriores quedan en el personaje principal. Los respaldos y la sincronización conservan las colecciones de cada personaje."] },
@@ -1014,6 +1015,7 @@ export default function App() {
   const selectedVision = state.catalog.visions.find((vision) => vision.id === publicVisionId) ?? state.catalog.visions.find((vision) => vision.enabled) ?? state.catalog.visions[0];
   const nextVision = upcomingVision(state.catalog, now);
   const cycleReady = selectedVision?.cycleConfirmed !== false;
+  const echoWar = selectedVision?.id === "resonance";
   const localSyncAddressReady = isValidLocalSyncAddress(state.settings.localSyncAddress);
   const desktopLocalAddress = splitLocalSyncAddress(localSyncInfo?.address ?? "");
   const cycle = computeCycle(state.settings, now);
@@ -1022,6 +1024,12 @@ export default function App() {
   const computedTransition = computeCountdownTransition(state.settings, now);
   const transition = { ...computedTransition, active: cycleReady && computedTransition.active };
   const overlayDisplayName = overlayVisionName(selectedVision, state.settings.overlayNameMode, state.settings.overlayCustomName);
+  const deadlineLabel = echoWar ? echoWarPortalStatus(cycle.phase, english) : cycle.phase === "active" ? tx("Termina en", "Ends in") : tx("Comienza en", "Starts in");
+  const overlayDisplayLabel = !cycleReady ? overlayDisplayName
+    : transition.active ? tx("Preparando próximo contador", "Preparing next countdown")
+    : echoWar ? `${overlayDisplayName} · ${echoWarPortalStatus(cycle.phase, state.settings.overlayNameMode === "english")}`
+    : cycle.phase === "active" ? `${overlayDisplayName} ${tx("activa", "active")}` : `${tx("Próxima", "Next")} ${overlayDisplayName}`;
+  const headerCountdownLabel = echoWar && cycleReady ? `${ECHO_WAR_NAME[english ? "en" : "es"]} · ${deadlineLabel}` : overlayDisplayLabel;
   const overlayDisplayMs = transition.active ? transition.remainingMs : cycle.remainingMs;
   const overlayDisplayTimer = !cycleReady ? tx("Por confirmar", "Unconfirmed") : state.settings.overlayCounterStyle === "compact" ? formatCompactDuration(overlayDisplayMs) : formatDuration(overlayDisplayMs);
   const whale = computeGravityWhale({ ...state.settings, selectedVisionId: publicVisionId }, now);
@@ -1029,7 +1037,6 @@ export default function App() {
   const platformMailAvailable = selectedVision?.id === "gravity"
     && selectedVision.activities.some((activity) => activity.id === "gravity-platforms" && activity.enabled);
   const whaleNextMs = cycle.phase === "active" ? Math.max(0, 15 * 60_000 - (state.settings.activeMinutes * 60_000 - cycle.remainingMs)) : cycle.remainingMs + 15 * 60_000;
-  const echoPortalMs = echoPortalCountdown(selectedVision, cycle, state.settings.activeMinutes);
   const currentDevice: DeviceKind = IS_WEB ? "web" : IS_ANDROID ? "mobile" : "pc";
   const visibleTabs = TABS.filter((item) => item.id !== "changes" || creatorAccess === "granted");
   const commitState = useCallback((update: PersistedState | ((current: PersistedState) => PersistedState)) => {
@@ -2226,17 +2233,9 @@ export default function App() {
           <div className="topbar-actions">
             <div className={`phase-chip counter-${state.settings.overlayCounterStyle} ${cycle.phase} ${transition.active ? "transitioning" : ""}`} style={{ "--card-progress": `${Math.round(cycle.progress * 360)}deg` } as import("react").CSSProperties}>
               <span className="pulse" />
-              <div><small>{!cycleReady ? overlayDisplayName : transition.active ? tx("Preparando próximo contador", "Preparing next countdown") : cycle.phase === "active" ? `${overlayDisplayName} ${tx("activa", "active")}` : `${tx("Próxima", "Next")} ${overlayDisplayName}`}</small><strong>{overlayDisplayTimer}</strong></div>
+              <div><small>{headerCountdownLabel}</small><strong role="timer" aria-live="off">{overlayDisplayTimer}</strong></div>
             </div>
-            {echoPortalMs !== undefined ? (
-              <div className={`phase-chip echo-phase-chip ${echoPortalMs === 0 ? "active" : "waiting"}`}>
-                <Music2 size={15} aria-hidden="true" />
-                <div>
-                  <small>{echoPortalMs === 0 ? tx("El Eco", "The Echo") : tx("Portal del Eco · aparece en", "Echo portal · opens in")}</small>
-                  <strong>{echoPortalMs === 0 ? tx("Ya apareció", "Has appeared") : formatDuration(echoPortalMs)}</strong>
-                </div>
-              </div>
-            ) : whaleAvailable && <div className={`phase-chip whale-phase-chip counter-${state.settings.overlayWhaleCounterStyle} ${whale.visible && !whale.departing ? "active" : "waiting"}`} style={{ "--card-progress": `${Math.round((1 - whale.progress) * 360)}deg` } as import("react").CSSProperties}>
+            {whaleAvailable && <div className={`phase-chip whale-phase-chip counter-${state.settings.overlayWhaleCounterStyle} ${whale.visible && !whale.departing ? "active" : "waiting"}`} style={{ "--card-progress": `${Math.round((1 - whale.progress) * 360)}deg` } as import("react").CSSProperties}>
               <Zap size={15} />
               <div><small>{whale.departing ? tx("Ballena retirándose", "Whale departing") : whale.visible ? tx("Ballena · termina en", "Whale · ends in") : tx("Próxima ballena", "Next whale")}</small>{whale.visible && (state.settings.overlayWhaleCounterStyle === "beam" || !state.settings.overlayWhaleShowTime) ? <span className="whale-chip-beam" role="progressbar" aria-label={tx("Tiempo restante de Ballena", "Whale remaining time")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((1 - whale.progress) * 100)}><i style={{ width: `${(1 - whale.progress) * 100}%` }} /></span> : <strong>{state.settings.overlayWhaleCounterStyle === "compact" ? formatCompactDuration(whale.visible ? whale.remainingMs : whaleNextMs) : formatDuration(whale.visible ? whale.remainingMs : whaleNextMs)}</strong>}</div>
             </div>}
@@ -2338,7 +2337,7 @@ export default function App() {
                     ? tx("El puntero queda en el centro de la aplicación.", "The pointer stays in the center of the app.")
                     : tx("Activa el puntero y arrástralo con este panel abierto. Al terminar, los clics pasarán al juego.", "Turn on the pointer and drag it with this panel open. When finished, clicks pass through to the game.")}</small>
                 </div>}
-                <div className={`mock-overlay ${cycle.phase} vision-${selectedVision?.id ?? "none"} shape-${state.settings.overlayShape} counter-${state.settings.overlayCounterStyle}`}><span>{!cycleReady ? overlayDisplayName : transition.active ? tx("Preparando próximo contador", "Preparing next countdown") : cycle.phase === "active" ? `${overlayDisplayName} ${tx("activa", "active")}` : `${tx("Próxima", "Next")} ${overlayDisplayName}`}</span><strong>{overlayDisplayTimer}</strong></div>
+                <div className={`mock-overlay ${cycle.phase} vision-${selectedVision?.id ?? "none"} shape-${state.settings.overlayShape} counter-${state.settings.overlayCounterStyle}`}><span>{overlayDisplayLabel}</span><strong>{overlayDisplayTimer}</strong></div>
                 <div className="overlay-style-config">
                   <label>{tx("Forma", "Shape")}<select value={state.settings.overlayShape} onChange={(event) => commitState((current) => ({ ...current, settings: { ...current.settings, overlayShape: event.target.value as OverlayShape } }))}><option value="event">{tx("Automática por evento", "Automatic by event")}</option><option value="rectangle">{tx("Rectangular", "Rectangle")}</option><option value="square">{tx("Cuadrada", "Square")}</option><option value="vertical">{tx("Vertical", "Vertical")}</option><option value="round">{tx("Redonda", "Round")}</option></select></label>
                   <label>{tx("Estilo del contador", "Countdown style")}<select value={state.settings.overlayCounterStyle} onChange={(event) => commitState((current) => ({ ...current, settings: { ...current.settings, overlayCounterStyle: event.target.value as OverlayCounterStyle } }))}><option value="digital">Digital</option><option value="compact">{tx("Compacto", "Compact")}</option><option value="ring">{tx("Anillo de progreso", "Progress ring")}</option></select></label>
@@ -2396,7 +2395,12 @@ export default function App() {
                   <img src={visionVisualImage(vision)} alt={`${tx("Referencia visual de", "Visual reference for")} ${vision.name}`} />
                   <span className="public-wheel-shade" />
                   <span className={`public-wheel-state ${selected ? cycle.phase : "idle"}`}>{publicState}</span>
-                  <div><span className="eyebrow">{vision.englishName || "Visional Wheel"}</span><h2>{english ? vision.englishName || vision.name : vision.name}</h2><p>{vision.description || tx("Sin descripción publicada.", "No published description.")}</p>{selected && <strong>{!cycleReady ? tx("Horario del evento por confirmar", "Event cycle awaiting confirmation") : transition.active ? formatDuration(overlayDisplayMs) : cycle.phase === "active" ? `${tx("Termina en", "Ends in")} ${formatDuration(cycle.remainingMs)}` : `${tx("Comienza en", "Starts in")} ${formatDuration(cycle.remainingMs)}`}</strong>}</div>
+                  <div>
+                    <span className="eyebrow">{vision.englishName || "Visional Wheel"}</span>
+                    <h2>{english ? vision.englishName || vision.name : vision.name}</h2>
+                    <p>{vision.description || tx("Sin descripción publicada.", "No published description.")}</p>
+                    {selected && <strong>{!cycleReady ? tx("Horario del evento por confirmar", "Event cycle awaiting confirmation") : transition.active ? formatDuration(overlayDisplayMs) : `${echoWar ? `${ECHO_WAR_NAME[english ? "en" : "es"]} · ` : ""}${deadlineLabel} ${formatDuration(cycle.remainingMs)}`}</strong>}
+                  </div>
                   {selected && <UserCheck size={22} />}
                 </article>;
               })}
@@ -2557,7 +2561,7 @@ export default function App() {
               <article className="settings-card voice-settings panel">
                 <div className="settings-icon"><Volume2 /></div>
                 <div>
-                  <h3>{tx("Aviso por voz de la Rueda", "Visional Wheel voice alert")}</h3>
+                  <h3>{echoWar ? tx("Aviso por voz de la Guerra del Eco", "Echo War voice alert") : tx("Aviso por voz de la Rueda", "Visional Wheel voice alert")}</h3>
                   <p>{IS_WEB
                     ? tx("Pulsa Probar voz una vez y mantén la página abierta para recibir el aviso.", "Select Test voice once and keep this page open to receive alerts.")
                     : tx("Habla antes de que empiece el evento aunque la aplicación esté minimizada.", "Speaks before the event starts even when the app is minimized.")}</p>

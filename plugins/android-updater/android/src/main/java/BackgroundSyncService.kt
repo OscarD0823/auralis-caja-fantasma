@@ -423,7 +423,7 @@ class BackgroundSyncService : Service() {
         val english = settings.optString("uiLanguage", "es") != "es"
         val defaultName = when (selected) {
             "gravity" -> if (english) "Gravity" else "Gravedad"
-            "resonance" -> if (english) "Dissonant Resonance" else "Resonancia discordante"
+            "resonance" -> if (english) "Echo War" else "Guerra del Eco"
             "lunar" -> "Lunar"
             "symbiosis" -> if (english) "Symbiosis" else "Simbiosis"
             else -> if (english) "Vision" else "Visión"
@@ -453,7 +453,9 @@ class BackgroundSyncService : Service() {
             views.setChronometer(timerId, elapsedNow + ((clock.endsAt ?: now) - now).coerceAtLeast(0), null, clock.endsAt != null)
         }
         setClock(R.id.vision_timer_label, R.id.vision_timer, clocks.vision)
-        setClock(R.id.whale_timer_label, R.id.whale_timer, clocks.secondary)
+        val secondary = clocks.secondary
+        views.setViewVisibility(R.id.secondary_timer_row, if (secondary == null) View.GONE else View.VISIBLE)
+        if (secondary != null) setClock(R.id.whale_timer_label, R.id.whale_timer, secondary)
         return views
     }
 

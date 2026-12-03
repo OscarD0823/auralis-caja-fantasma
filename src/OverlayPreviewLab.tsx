@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Eye, MonitorUp, Radio, Waves } from "lucide-react";
 import type { Catalog, GravityWhaleSnapshot, OverlayCounterStyle, OverlayNameMode, OverlayShape, WhaleCounterStyle } from "./model";
-import { clampNumber, echoPortalCountdown } from "./model";
+import { clampNumber } from "./model";
 import OverlayVisual, { overlayDesignSize } from "./OverlayVisual";
 
 type Props = {
@@ -42,8 +42,7 @@ export default function OverlayPreviewLab({ catalog, scale, addonScale, whaleCou
   }), [vision?.id, whaleMode]);
   const previewPhase = phase === "active" ? "active" : "waiting";
   const remainingMs = phase === "active" ? 12 * 60_000 + 34_000 : 17 * 60_000 + 8_000;
-  const echoPortalMs = echoPortalCountdown(vision, { phase: previewPhase, remainingMs }, catalog.eventTiming?.activeMinutes ?? 30);
-  const designSize = overlayDesignSize(whale.visible, shape, normalizedAddonScale, normalizedWhaleCounterScale, whaleCounterStyle, whaleShowTime, echoPortalMs !== undefined);
+  const designSize = overlayDesignSize(whale.visible, shape, normalizedAddonScale, normalizedWhaleCounterScale, whaleCounterStyle, whaleShowTime);
 
   return <section className="overlay-lab">
     <div className="overlay-lab-heading">
@@ -69,7 +68,7 @@ export default function OverlayPreviewLab({ catalog, scale, addonScale, whaleCou
 
     <div className="overlay-lab-canvas" style={{ minHeight: Math.round(designSize.height * normalizedScale) + 28 }}>
       <div className="overlay-scale-stage" style={{ width: designSize.width, height: designSize.height, transform: `scale(${normalizedScale})` }}>
-        <OverlayVisual vision={vision} phase={previewPhase} remainingMs={remainingMs} progress={.58} transitionRemainingMs={phase === "transition" ? 2_800 : 0} whale={whale} echoPortalMs={echoPortalMs} addonScale={normalizedAddonScale} whaleCounterScale={normalizedWhaleCounterScale} whaleCounterStyle={whaleCounterStyle} whaleShowTime={whaleShowTime} shape={shape} counterStyle={counterStyle} nameMode={nameMode} customName={customName} preview />
+        <OverlayVisual vision={vision} phase={previewPhase} remainingMs={remainingMs} progress={.58} transitionRemainingMs={phase === "transition" ? 2_800 : 0} whale={whale} addonScale={normalizedAddonScale} whaleCounterScale={normalizedWhaleCounterScale} whaleCounterStyle={whaleCounterStyle} whaleShowTime={whaleShowTime} shape={shape} counterStyle={counterStyle} nameMode={nameMode} customName={customName} preview />
       </div>
     </div>
   </section>;

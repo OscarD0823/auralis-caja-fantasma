@@ -12,20 +12,20 @@ class EventNotificationTimingTest {
     @Test fun activeBeforeWhale() {
         val clocks = notificationClocks(timing(), anchor + 10 * minute)
         assertEquals(anchor + 30 * minute, clocks.vision.endsAt)
-        assertEquals(anchor + 15 * minute, clocks.secondary.endsAt)
-        assertTrue(clocks.secondary.label.contains("empieza"))
+        assertEquals(anchor + 15 * minute, clocks.secondary?.endsAt)
+        assertTrue(clocks.secondary?.label?.contains("empieza") == true)
     }
     @Test fun whaleContinuesFiveMinutesAfterGravity() {
         val active = notificationClocks(timing(), anchor + 15 * minute)
-        assertEquals(anchor + 35 * minute, active.secondary.endsAt)
+        assertEquals(anchor + 35 * minute, active.secondary?.endsAt)
         val waiting = notificationClocks(timing(), anchor + 31 * minute)
-        assertEquals(anchor + 35 * minute, waiting.secondary.endsAt)
-        assertTrue(waiting.secondary.label.contains("termina"))
+        assertEquals(anchor + 35 * minute, waiting.secondary?.endsAt)
+        assertTrue(waiting.secondary?.label?.contains("termina") == true)
     }
     @Test fun nextWhaleAfterDeparture() {
         val clocks = notificationClocks(timing(), anchor + 35 * minute)
-        assertEquals(anchor + 75 * minute, clocks.secondary.endsAt)
-        assertTrue(clocks.secondary.label.contains("empieza"))
+        assertEquals(anchor + 75 * minute, clocks.secondary?.endsAt)
+        assertTrue(clocks.secondary?.label?.contains("empieza") == true)
     }
     @Test fun millisecondTransitionDoesNotShiftTheCycle() {
         val clocks = notificationClocks(timing(delay = 850), anchor + 30 * minute + 200)
@@ -36,23 +36,27 @@ class EventNotificationTimingTest {
     }
     @Test fun clocksSurviveManyHoursAndCustomDurations() {
         val clocks = notificationClocks(timing(active = 45 * minute), anchor + 600 * minute + 20 * minute)
-        assertEquals(anchor + 600 * minute + 50 * minute, clocks.secondary.endsAt)
+        assertEquals(anchor + 600 * minute + 50 * minute, clocks.secondary?.endsAt)
         assertEquals(anchor + 600 * minute + 45 * minute, clocks.vision.endsAt)
     }
     @Test fun otherVisionsAndShortEventsHaveNoWhale() {
-        assertNull(notificationClocks(timing(active = 15 * minute), anchor).secondary.endsAt)
-        assertNull(notificationClocks(timing().copy(selectedVisionId = "lunar", name = "Lunar"), anchor).secondary.endsAt)
+        assertNull(notificationClocks(timing(active = 15 * minute), anchor).secondary?.endsAt)
+        assertNull(notificationClocks(timing().copy(selectedVisionId = "lunar", name = "Lunar"), anchor).secondary?.endsAt)
     }
-    @Test fun echoOpensFifteenMinutesIntoResonance() {
-        val resonance = timing().copy(selectedVisionId = "resonance", name = "Resonancia discordante")
-        val before = notificationClocks(resonance, anchor + 15 * minute - 1)
-        assertEquals(anchor + 15 * minute, before.secondary.endsAt)
-        assertTrue(before.secondary.label.contains("El Eco"))
-        val opening = notificationClocks(resonance, anchor + 15 * minute)
-        assertNull(opening.secondary.endsAt)
-        assertTrue(opening.secondary.label.contains("ya apareció"))
-        val waiting = notificationClocks(resonance, anchor + 30 * minute)
-        assertEquals(anchor + 75 * minute, waiting.secondary.endsAt)
-        assertTrue(waiting.vision.label.contains("Resonancia discordante"))
+    @Test fun resonanceShowsOnlyTheEchoWarClock() {
+        val resonance = timing(delay = 0).copy(selectedVisionId = "resonance", name = "Guerra del Eco")
+        val expected = listOf(
+            Triple(anchor, anchor + 30 * minute, "cierra en"),
+            Triple(anchor + 30 * minute - 1, anchor + 30 * minute, "cierra en"),
+            Triple(anchor + 30 * minute, anchor + 60 * minute, "abre en"),
+            Triple(anchor + 60 * minute - 1, anchor + 60 * minute, "abre en"),
+            Triple(anchor + 60 * minute, anchor + 90 * minute, "cierra en"),
+        )
+        for ((now, endsAt, label) in expected) {
+            val clocks = notificationClocks(resonance, now)
+            assertEquals("Guerra del Eco · $label", clocks.vision.label)
+            assertEquals(endsAt, clocks.vision.endsAt)
+            assertNull(clocks.secondary)
+        }
     }
 }
