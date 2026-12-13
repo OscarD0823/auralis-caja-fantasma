@@ -90,7 +90,6 @@
 .activity-copy strong { font-size: 12px; line-height: 1.4; }
 .activity-copy span { font-size: 10px; color: #91a8b0; }
 .activity-counter button { width: 36px; height: 36px; border-radius: 7px; }
-.activity-counter span { min-width: 21px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .activity-counts > small { color: #a3babf; font-size: 9px; }
 .chance-card { border-top: 2px solid #b89c68; background: radial-gradient(ellipse at 100% 100%, #aa794518, transparent 60%), #10232c; }
 .stats-grid .panel, .daily-summary-card, .activity-ranking-card { border-top-color: #b9a27288; }

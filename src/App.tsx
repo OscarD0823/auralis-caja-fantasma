@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -71,6 +71,7 @@ import {
   CHARACTER_LIMIT,
   DEFAULT_CHARACTER_ID,
   ECHO_WAR_NAME,
+  MAX_REWARD_QUANTITY,
   POINTER_SHAPES,
   REWARD_PHASES,
   REMOTE_CATALOG_URL,
@@ -105,6 +106,7 @@ import {
   sharedVisionId,
   upcomingVision,
   splitPlatformCarryover,
+  validRewardQuantity,
   validateCatalog,
 } from "./model";
 import { STORAGE_KEY, activityRecordFromAction, applyPersonalSyncPayload, exportState, hasIntentionalActionDeletions, importState, loadPersonalSyncUpdatedAt, loadState, mergePersonalSyncPayload, personalDurableHistoryCount, personalHistoryCount, personalSyncPayload, pointerSettings, recoverPersonalBackup, savePersonalSyncUpdatedAt, saveState, type PositionedOverlay } from "./storage";
@@ -133,7 +135,6 @@ import RewardProgressBar from "./RewardProgressBar";
 import ObservedProbability from "./ObservedProbability";
 import CrateHistoryCard from "./CrateHistoryCard";
 import ActivityMapBoard from "./ActivityMapBoard";
-import RewardQuantityDialog from "./RewardQuantityDialog";
 import MigrationGuide from "./MigrationGuide";
 
 type ShinyCatalogModule = typeof import("./shinyModsCatalog");
@@ -220,6 +221,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.36.1", date: "13 de diciembre de 2026", title: "Sumar cantidades en el contador de cada actividad", items: ["Escribe la cantidad en el campo entre − y + y pulsa el botón de suma de la actividad.", "Los puntos se añaden al intento actual. Si ya tenías 5 silos y sumas 100, el total será 105."] },
   { version: "1.36.0", date: "13 de diciembre de 2026", title: "Registrar varias recompensas y contar fallos en Módulos", items: ["En Caja, «Registrar cantidad» muestra cuántos puntos vas a sumar y guarda las recompensas juntas.", "Los módulos muestran «Intentos fallidos», con acciones para registrar un fallo, corregir el conteo o marcar Brillante."] },
   { version: "1.35.1", date: "2 de diciembre de 2026", title: "Contador de la Guerra del Eco", items: ["Los Movimientos Resonantes están disponibles todo el día.", "La Guerra del Eco alterna 30 minutos de espera y 30 minutos abierta. El reloj indica cuándo abre o cierra el portal."] },
   { version: "1.35.0", date: "28 de noviembre de 2026", title: "Cambiar personaje en puntos y formas de puntero", items: ["Cambiar personaje aparece junto al total de puntos y permite ir a crear otro perfil.", "El puntero ofrece Punto, Cruz, Mira abierta, Aro, Rombo y Aro con punto en Windows y Android. Cada forma usa tu color elegido."] },
@@ -901,8 +903,6 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [introVisible, setIntroVisible] = useState(true);
   const [tutorialOpen, setTutorialOpen] = useState(false);
-  const [rewardQuantityOpen, setRewardQuantityOpen] = useState(false);
-  const closeRewardQuantity = useCallback(() => setRewardQuantityOpen(false), []);
   const [tutorialNotice, setTutorialNotice] = useState(() => {
     try { return !localStorage.getItem(STORAGE_KEY) && !localStorage.getItem("caja-fantasma.tutorial.seen.v1"); } catch { return false; }
   });
@@ -2183,12 +2183,6 @@ export default function App() {
       {closeBusy && <div className="progress-saving" role="status" aria-live="polite"><Save size={25} /><strong>{tx("Guardando tu progreso…", "Saving your progress…")}</strong><span>{tx("Preparando un cierre seguro", "Preparing a safe close")}</span></div>}
       {introVisible && <StartupIntro language={language} onSkip={() => setIntroVisible(false)} />}
       {tutorialOpen && !introVisible && <AppTutorial language={language} onClose={finishTutorial} onVisit={targetTab => { setTab(targetTab); finishTutorial(); }} />}
-      {tab === "progress" && rewardQuantityOpen && <RewardQuantityDialog activities={state.catalog.proActivities} vision={selectedVision} language={language}
-        destination={isTeamMode ? `${tx("Equipo", "Team")} · ${state.teamMemberIds.length} ${tx("personajes", "characters")}` : activeCharacter.name}
-        onClose={closeRewardQuantity} onAdd={(activity, vision, phase, count) => {
-          addActivity(activity, vision, phase, count);
-          closeRewardQuantity();
-        }} />}
       {toast && <div className="toast" role="status"><Check size={17} />{toast}</div>}
 
       <aside className="sidebar">
@@ -2273,7 +2267,6 @@ export default function App() {
                   <p>{isTeamMode ? `${currentClaims} ${english ? (currentClaims === 1 ? "shared reward" : "shared rewards") : (currentClaims === 1 ? "recompensa compartida" : "recompensas compartidas")}. ${tx("Se suman al intento individual de cada integrante.", "They are added to every member's individual attempt.")}` : `${currentClaims} ${english ? (currentClaims === 1 ? "claimed reward" : "claimed rewards") : (currentClaims === 1 ? "recompensa reclamada" : "recompensas reclamadas")}. ${tx("La caja puede salir antes: regístrala cuando aparezca.", "The crate may drop early: record it when it appears.")}`}</p>
                   <RewardProgressBar value={currentPoints} target={target} label={tx("Progreso del intento", "Attempt progress")} />
                   <div className="hero-actions">
-                    <button type="button" className="secondary" aria-haspopup="dialog" disabled={!personalRestoreReady || !teamReady} onClick={() => setRewardQuantityOpen(true)}><Plus size={18} /> {tx("Registrar cantidad", "Log a quantity")}</button>
                     {!isTeamMode && <button type="button" className="primary" disabled={currentActions.length === 0} onClick={() => markBox("normal")}><Box size={19} /> {tx("¡Salió la caja!", "The crate dropped!")}</button>}
                     {!isTeamMode && platformMailAvailable && <button type="button" className="secondary platform-mail-button" disabled={currentActions.length === 0} onClick={() => markBox("platform-mail")}><Mail size={18} /> {tx("Llegó por Plataformas", "Platforms mail arrived")}</button>}
                     {isTeamMode && <button type="button" className="primary" onClick={startNewTeamCount}><Users size={18} /> {tx("Nuevo conteo de Equipo", "New Team count")}</button>}
@@ -2295,7 +2288,7 @@ export default function App() {
             {isTeamMode && <article className="character-dashboard panel">{teamSettings}</article>}
 
             <ActivityMapBoard activities={state.catalog.proActivities} vision={selectedVision} language={language} onViewVision={() => setTab("vision")} renderActivity={(activity, vision, crateLabel) => <ActivityCard
-                key={`${vision?.id ?? "map"}:${activity.id}`}
+                key={`${currentPointRoundKey}:${vision?.id ?? "map"}:${activity.id}`}
                 language={language}
                 activity={activity}
                 crateLabel={crateLabel}
@@ -2304,7 +2297,7 @@ export default function App() {
                 currentCount={currentPointRoundActions.filter((action) => action.visionId === vision?.id && action.activityId === activity.id).length}
                 dailyCount={activityCount(activity, vision).todayCount}
                 totalCount={activityCount(activity, vision).count}
-                onAdd={(phase) => addActivity(activity, vision, phase)}
+                onAdd={(count, phase) => addActivity(activity, vision, phase, count)}
                 onRemove={() => removeLastActivity(activity.id, vision?.id)}
               />} />
 
@@ -2675,23 +2668,57 @@ function VisionAtmosphere({ visionId, active }: { visionId?: string; active: boo
   </div>;
 }
 
-function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCount, totalCount, language, disabled = false, onAdd, onRemove }: { activity: Activity; crateLabel?: string; phaseNames?: string[]; currentCount: number; dailyCount: number; totalCount: number; language: UiLanguage; disabled?: boolean; onAdd: (phase?: RewardPhase) => void; onRemove: () => void }) {
+function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCount, totalCount, language, disabled = false, onAdd, onRemove }: { activity: Activity; crateLabel?: string; phaseNames?: string[]; currentCount: number; dailyCount: number; totalCount: number; language: UiLanguage; disabled?: boolean; onAdd: (count: number, phase?: RewardPhase) => void; onRemove: () => void }) {
   const english = language !== "es";
   const name = activityName(activity, language);
   const inactive = disabled || !activity.enabled || activity.points <= 0;
   const addLabel = `${english ? "Add" : "Sumar"} ${name}`;
+  const [draft, setDraft] = useState<string>();
+  const quantityHint = useId();
+  const edited = draft?.trim() ?? "";
+  const quantity = edited ? Number(edited) : 1;
+  const invalid = edited !== "" && (!/^\d+$/.test(edited) || !validRewardQuantity(quantity));
+  const canAdd = !inactive && !invalid;
+  const add = (phase?: RewardPhase) => {
+    if (!canAdd) return;
+    onAdd(quantity, phase);
+    setDraft(undefined);
+  };
   const counts = <div className="activity-counts">
     <div className="activity-counter">
-      <button type="button" aria-label={`${english ? "Remove one" : "Quitar una de"} ${name}`} disabled={currentCount === 0} onClick={onRemove}><Minus size={15} /></button>
-      <span aria-label={`${currentCount} ${english ? "in the current round" : "en la ronda actual"}`}>{currentCount}</span>
-      {!activity.phaseCount && !crateLabel && <button type="button" aria-label={addLabel} disabled={inactive} onClick={() => onAdd()}><Plus size={19} /></button>}
+      <button type="button" aria-label={`${english ? "Remove one" : "Quitar una de"} ${name}`} disabled={currentCount === 0} onClick={() => { setDraft(undefined); onRemove(); }}><Minus size={15} /></button>
+      <input className="activity-quantity" type="text" inputMode="numeric" autoComplete="off" disabled={inactive}
+        value={draft ?? String(currentCount)} placeholder={String(currentCount)} data-editing={!!edited} aria-invalid={invalid} aria-describedby={quantityHint}
+        aria-label={`${english ? "Quantity to add for" : "Cantidad a sumar de"} ${name}`}
+        onFocus={() => setDraft((current) => current ?? "")}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={() => { if (!edited) setDraft(undefined); }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && draft !== undefined) {
+            event.preventDefault();
+            setDraft("");
+          }
+          if (event.key === "Enter" && edited && !activity.phaseCount) {
+            event.preventDefault();
+            if (!event.repeat && canAdd) {
+              add();
+              event.currentTarget.blur();
+            }
+          }
+        }} />
+      {!activity.phaseCount && !crateLabel && <button type="button" aria-label={addLabel} disabled={!canAdd} onClick={() => add()}><Plus size={19} /></button>}
     </div>
-    <small>{translate(language, "Hoy", "Today")}&nbsp;{dailyCount} · {translate(language, "Histórico", "All time")}&nbsp;{totalCount}</small>
+    <small id={quantityHint} className={invalid ? "activity-quantity-error" : undefined} aria-live={draft === undefined ? undefined : "polite"}>
+      {invalid ? `${translate(language, "Entero de", "Whole number from")} 1 ${translate(language, "a", "to")} ${MAX_REWARD_QUANTITY}`
+        : edited && canAdd
+          ? `${translate(language, "Ronda", "Round")} ${currentCount} · ${activity.phaseCount ? translate(language, "Elige la fase", "Choose the phase") : `+${pointsLabel(activity.points * quantity, language)}`}`
+          : <>{translate(language, "Hoy", "Today")}&nbsp;{dailyCount} · {translate(language, "Histórico", "All time")}&nbsp;{totalCount}</>}
+    </small>
   </div>;
   if (crateLabel) {
     return <div className="prime-war-crate" title={activity.note}>
-      <button className="activity-reward-button" type="button" aria-label={addLabel} disabled={inactive} onClick={() => onAdd()}>
-        <span>{crateLabel}</span><strong>+{activity.points}</strong>
+      <button className="activity-reward-button" type="button" aria-label={addLabel} disabled={!canAdd} onClick={() => add()}>
+        <span>{crateLabel}</span><strong>+{activity.points * (canAdd ? quantity : 1)}</strong>
       </button>
       {counts}
     </div>;
@@ -2701,8 +2728,8 @@ function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCou
       <div className="activity-points"><strong>{activity.phaseCount ? "1–3" : activity.points > 0 ? activity.points : "?"}</strong><small>PTS</small></div>
       <div className="activity-copy"><strong title={activity.names?.en}>{name}</strong><span>{activity.note ?? (english ? "Claimed reward" : "Recompensa reclamada")}</span></div>
       {activity.phaseCount && <div className="activity-phases" role="group" aria-label={`${name} · ${english ? "Highest phase reached" : "Fase más alta alcanzada"}`}>
-        {REWARD_PHASES.map((phase) => <button key={phase} className="activity-reward-button" type="button" disabled={inactive} onClick={() => onAdd(phase)}>
-          <span>{translate(language, "Fase", "Phase")} {phase}</span>{phaseNames?.[phase - 1] && <span className="phase-boss-name">{phaseNames[phase - 1]}</span>}<strong>+{phase}</strong>
+        {REWARD_PHASES.map((phase) => <button key={phase} className="activity-reward-button" type="button" disabled={!canAdd} onClick={() => add(phase)}>
+          <span>{translate(language, "Fase", "Phase")} {phase}</span>{phaseNames?.[phase - 1] && <span className="phase-boss-name">{phaseNames[phase - 1]}</span>}<strong>+{phase * (canAdd ? quantity : 1)}</strong>
         </button>)}
       </div>}
       {counts}

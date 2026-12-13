@@ -15,18 +15,6 @@
 .progress-page .hero-actions { gap: 6px; }
 .progress-page .hero-actions > button { min-height: 34px; padding: 6px 9px; font-size: 10px; gap: 5px; }
 .progress-page .hero-actions > button > svg { width: 15px; height: 15px; }
-.reward-quantity-dialog { width: min(432px, 100%); padding: 22px clamp(16px, 4vw, 26px); }
-.reward-quantity-dialog h2 { margin: 0 36px 5px 0; font-size: 22px; }
-.reward-quantity-destination { margin: 0 0 18px; color: #9db9bc; font-size: 13px; overflow-wrap: anywhere; }
-.reward-quantity-form { display: grid; gap: 12px; }
-.reward-quantity-form label { display: grid; gap: 6px; min-width: 0; color: #c0dcdd; font-size: 12px; }
-.reward-quantity-form select, .reward-quantity-form input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid #51737a; border-radius: 7px; background: #0a1b26; color: #e7f7f6; font: inherit; font-size: 16px; }
-.reward-quantity-form [aria-invalid="true"] { border-color: #db958c; }
-.reward-quantity-form [role="alert"] { color: #ffc5bc; font-size: 12px; }
-.reward-quantity-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; padding: 11px 12px; border-radius: 7px; background: #10383d; color: #b9dada; font-size: 13px; }
-.reward-quantity-total strong { color: #caffee; font-size: 17px; }
-.reward-quantity-actions { margin-top: 2px; flex-wrap: wrap; }
-.reward-quantity-actions button { min-height: 44px; }
 .progress-page .progress-hero .counter-chest { width: 108px; height: 122px; right: 12px; top: 24px; }
 .progress-page .counter-chest-scene { transform: scale(.28); }
 .progress-page .chance-card { min-height: 0; padding: 14px; }
@@ -39,6 +27,7 @@
 .progress-page .mini-stats strong { font-size: 15px; }
 
 .activity-board { display: grid; gap: 14px; margin-bottom: 18px; }
+.activity-quantity-help { margin: 0; color: #b1cbce; font-size: 11px; line-height: 1.4; }
 .common-activity-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .quick-activity-group { min-width: 0; }
 .quick-activity-group > header { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
@@ -56,12 +45,18 @@
 .activity-board .activity-copy strong { font-size: 12px; line-height: 1.35; }
 .activity-board .activity-copy > span { display: none; }
 .activity-board .activity-counts { grid-column: 1 / -1; width: 100%; display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 5px; }
-.activity-board .activity-counter { gap: 4px; }
+.activity-board .activity-counter { gap: 4px; max-width: 100%; }
 .activity-board .activity-counter > button { width: 38px; height: 38px; border-radius: 6px; }
 .activity-board .activity-counter > button:last-child { width: 46px; color: #092c30; background: linear-gradient(125deg, #95e6d3, #48c9be); }
 .activity-board .activity-counter > button:disabled { opacity: .25; cursor: default; }
-.activity-board .activity-counter > span { min-width: 22px; font-size: 16px; }
+.activity-counter > .activity-quantity { width: 3.125rem; height: 38px; min-width: 0; padding: 0 3px; border: 1px solid #507a80; border-radius: 6px; background: #0a1b26; color: #dffcf8; text-align: center; font-family: inherit; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.activity-counter > .activity-quantity:focus-visible { outline: 2px solid #8ae1d2; outline-offset: 1px; }
+.activity-counter > .activity-quantity::placeholder { color: #9db9bc; opacity: 1; }
+.activity-counter > .activity-quantity[data-editing="true"] { border-color: #8ae1d2; background: #13383f; }
+.activity-counter > .activity-quantity[aria-invalid="true"] { border-color: #db958c; }
+.activity-counter > .activity-quantity:disabled { opacity: .55; }
 .activity-board .activity-counts > small { max-width: 100px; font-size: 9px; line-height: 1.4; white-space: normal; }
+.activity-board .activity-counts > .activity-quantity-error { color: #ffc5bc; }
 
 .resonance-activity-layout { align-items: start; }
 .resonance-activity-layout .vision-activity-group {
@@ -95,7 +90,6 @@
 .compact-activity-grid .activity-card:not(.phase-activity-card) .activity-copy { grid-area: name; min-width: 0; overflow-wrap: anywhere; }
 .activity-board .compact-activity-grid .activity-card:not(.phase-activity-card) .activity-counts { display: contents; }
 .compact-activity-grid .activity-card:not(.phase-activity-card) .activity-counter { grid-area: controls; align-self: center; gap: 3px; }
-.activity-board .compact-activity-grid .activity-counter > span { min-width: 18px; }
 .activity-board .compact-activity-grid .activity-card:not(.phase-activity-card) .activity-counts > small {
   grid-area: stats;
   max-width: none;
@@ -141,6 +135,7 @@
 .prime-war-difficulties > button { justify-content: center; overflow-wrap: anywhere; }
 .prime-war-crate { display: grid; align-content: start; gap: 5px; min-width: 0; }
 .activity-board .prime-war-crate .activity-counts { justify-content: center; flex-wrap: wrap; }
+.activity-board .prime-war-crate .activity-counter { width: 100%; justify-content: center; }
 .activity-board .prime-war-crate .activity-counts > small { max-width: none; text-align: center; overflow-wrap: anywhere; }
 .activity-board .map-activity-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .phase-activity-card .activity-points strong { font-size: 12px; }
@@ -225,7 +220,7 @@
   .progress-page .chance-value { margin: 0; font-size: 24px; }
   .progress-page .chance-card > p { display: none; }
   .common-activity-groups { grid-template-columns: minmax(0, 1fr); }
-  .activity-board .activity-counter > button { height: 44px; }
+  .activity-board .activity-counter > button, .activity-counter > .activity-quantity { height: 44px; }
   .activity-board .compact-activity-grid .activity-counter > button:first-child,
   .activity-board .prime-war-crate .activity-counter > button:first-child { width: 44px; }
   .activity-board .activity-card { padding: 10px; }
@@ -243,6 +238,9 @@
   .activity-board .activity-counts { flex-direction: column; }
   .activity-board .activity-counts > small { max-width: none; text-align: center; }
   .activity-map-tabs > button { flex-direction: column; gap: 3px; }
+}
+@media (max-width: 374px) {
+  .prime-war-crates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .vision-schedule-notice { display: flex; gap: 12px; align-items: center; padding: 12px 15px; border: 1px solid #cdb67b55; background: linear-gradient(100deg, #cdb67b0b, #45b9af08); border-radius: 7px; color: #dccb9f; }
 .vision-schedule-notice > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
