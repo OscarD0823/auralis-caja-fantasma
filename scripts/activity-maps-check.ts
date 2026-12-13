@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import catalog from "../catalog/visions.json" with { type: "json" };
 import { activitiesByMap, activityMapId, isPrimeWarCrate, PRIME_WAR_CRATES, PRIME_WAR_DIFFICULTIES, primeWarCrateId } from "../src/activityMaps.ts";
 import { activityMapName, localizedActivityRecord, primeWarDifficultyName } from "../src/gameNames.ts";
-import { activityHistorySummary, activityRewardPoints, actionsForCharacter, applyRemoteCatalog, buildPointRoundBreakdown, createRewardActions, MAX_REWARD_QUANTITY, REWARD_PHASES, type Activity, type Catalog } from "../src/model.ts";
+import { activityHistorySummary, activityRewardPoints, actionsForCharacter, applyRemoteCatalog, buildPointRoundBreakdown, createRewardActions, MAX_REWARD_QUANTITY, readRewardQuantity, REWARD_PHASES, type Activity, type Catalog } from "../src/model.ts";
 import { activityRecordFromAction, applyPersonalSyncPayload, initialState, personalSyncPayload } from "../src/storage.ts";
 
 const groups = activitiesByMap(catalog.proActivities as Activity[]);
@@ -69,6 +69,9 @@ assert.notEqual(catalog.proActivities.find((activity) => activity.id === "manibu
 const player = { trackingMode: "solo" as const, characterIds: [updated.activeCharacterId] };
 const silo = updated.catalog.proActivities.find((activity) => activity.id === "pro-silo")!;
 const rewards = createRewardActions(silo, player, { count: 100 });
+for (const [input, result] of [[undefined, undefined], ["", undefined], ["  ", undefined], ["0", 0], [" 100 ", 100], ["-1", null], ["1e2", null], ["0.5", null], ["1001", null]] as const) {
+  assert.equal(readRewardQuantity(input), result);
+}
 assert.equal(rewards.length, 100);
 assert.equal(new Set(rewards.map((reward) => reward.id)).size, 100);
 assert(rewards[0].batchId && rewards.every((reward) => reward.batchId === rewards[0].batchId));

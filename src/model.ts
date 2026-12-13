@@ -236,7 +236,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.36.1";
+export const APP_VERSION = "1.36.2";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
@@ -268,6 +268,13 @@ export const MAX_REWARD_QUANTITY = 1_000;
 
 export function validRewardQuantity(count: number) {
   return Number.isInteger(count) && count >= 1 && count <= MAX_REWARD_QUANTITY;
+}
+
+export function readRewardQuantity(draft?: string): number | null | undefined {
+  const text = draft?.trim();
+  if (!text) return undefined;
+  const count = Number(text);
+  return /^\d+$/.test(text) && (count === 0 || validRewardQuantity(count)) ? count : null;
 }
 
 export function createRewardActions(

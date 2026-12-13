@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -101,12 +102,12 @@ import {
   overlayVisionName,
   parseManualBaseline,
   pointActionsInRound,
+  readRewardQuantity,
   resolveTransitionDelayMilliseconds,
   sharedEventTimingFromSettings,
   sharedVisionId,
   upcomingVision,
   splitPlatformCarryover,
-  validRewardQuantity,
   validateCatalog,
 } from "./model";
 import { STORAGE_KEY, activityRecordFromAction, applyPersonalSyncPayload, exportState, hasIntentionalActionDeletions, importState, loadPersonalSyncUpdatedAt, loadState, mergePersonalSyncPayload, personalDurableHistoryCount, personalHistoryCount, personalSyncPayload, pointerSettings, recoverPersonalBackup, savePersonalSyncUpdatedAt, saveState, type PositionedOverlay } from "./storage";
@@ -221,6 +222,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.36.2", date: "13 de diciembre de 2026", title: "Cantidades al salir del campo y corrección a cero", items: ["Escribe cuántas recompensas reclamaste y sal del campo para sumarlas. Para jefes con fases, pulsa la fase alcanzada.", "Escribe 0 y sal del campo para poner en cero esa actividad de la ronda actual."] },
   { version: "1.36.1", date: "13 de diciembre de 2026", title: "Sumar cantidades en el contador de cada actividad", items: ["Escribe la cantidad en el campo entre − y + y pulsa el botón de suma de la actividad.", "Los puntos se añaden al intento actual. Si ya tenías 5 silos y sumas 100, el total será 105."] },
   { version: "1.36.0", date: "13 de diciembre de 2026", title: "Registrar varias recompensas y contar fallos en Módulos", items: ["En Caja, «Registrar cantidad» muestra cuántos puntos vas a sumar y guarda las recompensas juntas.", "Los módulos muestran «Intentos fallidos», con acciones para registrar un fallo, corregir el conteo o marcar Brillante."] },
   { version: "1.35.1", date: "2 de diciembre de 2026", title: "Contador de la Guerra del Eco", items: ["Los Movimientos Resonantes están disponibles todo el día.", "La Guerra del Eco alterna 30 minutos de espera y 30 minutos abierta. El reloj indica cuándo abre o cierra el portal."] },
@@ -1807,9 +1809,20 @@ export default function App() {
     });
   };
 
+  const roundActivityActions = (activityId: string, visionId?: string) =>
+    currentPointRoundActions.filter((item) => item.activityId === activityId && item.visionId === visionId);
+
   const removeLastActivity = (activityId: string, visionId?: string) => {
-    const action = [...currentPointRoundActions].reverse().find((item) => item.activityId === activityId && item.visionId === visionId);
+    const action = roundActivityActions(activityId, visionId).at(-1);
     if (action) removeActionsFromCurrentTracking(new Set([action.id]));
+  };
+
+  const clearActivityFromRound = (activity: Activity, vision?: Vision) => {
+    const actions = roundActivityActions(activity.id, vision?.id);
+    if (actions.length === 0) return;
+    removeActionsFromCurrentTracking(new Set(actions.map((action) => action.id)));
+    setToast(`${activityName(activity, language)} · ${tx("Registro de esta ronda puesto en 0", "This round's count reset to 0")}`);
+    window.setTimeout(() => setToast(""), 2500);
   };
 
   const undoLastAction = () => {
@@ -2294,11 +2307,12 @@ export default function App() {
                 crateLabel={crateLabel}
                 phaseNames={activityPhaseNames(activity, state.catalog.proActivities, language)}
                 disabled={!teamReady || (vision !== undefined && !vision.enabled)}
-                currentCount={currentPointRoundActions.filter((action) => action.visionId === vision?.id && action.activityId === activity.id).length}
+                currentCount={roundActivityActions(activity.id, vision?.id).length}
                 dailyCount={activityCount(activity, vision).todayCount}
                 totalCount={activityCount(activity, vision).count}
                 onAdd={(count, phase) => addActivity(activity, vision, phase, count)}
                 onRemove={() => removeLastActivity(activity.id, vision?.id)}
+                onClear={() => clearActivityFromRound(activity, vision)}
               />} />
 
             {IS_WEB && <BrowserOverlayControls controller={browserOverlay} language={language} pwa={pwa} installer={windowsInstaller} />}
@@ -2668,68 +2682,105 @@ function VisionAtmosphere({ visionId, active }: { visionId?: string; active: boo
   </div>;
 }
 
-function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCount, totalCount, language, disabled = false, onAdd, onRemove }: { activity: Activity; crateLabel?: string; phaseNames?: string[]; currentCount: number; dailyCount: number; totalCount: number; language: UiLanguage; disabled?: boolean; onAdd: (count: number, phase?: RewardPhase) => void; onRemove: () => void }) {
+function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCount, totalCount, language, disabled = false, onAdd, onRemove, onClear }: { activity: Activity; crateLabel?: string; phaseNames?: string[]; currentCount: number; dailyCount: number; totalCount: number; language: UiLanguage; disabled?: boolean; onAdd: (count: number, phase?: RewardPhase) => void; onRemove: () => void; onClear: () => void }) {
   const english = language !== "es";
   const name = activityName(activity, language);
   const inactive = disabled || !activity.enabled || activity.points <= 0;
   const addLabel = `${english ? "Add" : "Sumar"} ${name}`;
-  const [draft, setDraft] = useState<string>();
+  const [draft, renderDraft] = useState<string>();
+  const draftRef = useRef<string>(undefined);
+  const inputRef = useRef<HTMLInputElement>(null);
   const quantityHint = useId();
-  const edited = draft?.trim() ?? "";
-  const quantity = edited ? Number(edited) : 1;
-  const invalid = edited !== "" && (!/^\d+$/.test(edited) || !validRewardQuantity(quantity));
-  const canAdd = !inactive && !invalid;
-  const add = (phase?: RewardPhase) => {
-    if (!canAdd) return;
-    onAdd(quantity, phase);
+  const quantity = readRewardQuantity(draft);
+  const invalid = quantity === null;
+  const clearing = quantity === 0;
+  const canAdd = !inactive && !invalid && !clearing;
+  const hasDraft = draft !== undefined;
+  const setDraft = useCallback((value?: string) => {
+    draftRef.current = value;
+    renderDraft(value);
+  }, []);
+  const commitQuantity = useCallback((onlyEdited: boolean, phase?: RewardPhase) => {
+    const count = readRewardQuantity(draftRef.current);
+    if (inactive || count === null) return;
+    if (onlyEdited && count === undefined) {
+      if (draftRef.current !== undefined) setDraft(undefined);
+      return;
+    }
+    if (activity.phaseCount && phase === undefined && count !== 0) return;
+    // Consume the edit before a click, blur or visibility event can read it again.
     setDraft(undefined);
+    if (count === 0) onClear();
+    else onAdd(count ?? 1, phase);
+    inputRef.current?.blur();
+  }, [activity.phaseCount, inactive, onAdd, onClear, setDraft]);
+  useEffect(() => {
+    if (!hasDraft) return;
+    const saveBeforeLeaving = () => {
+      if (draftRef.current?.trim()) flushSync(() => commitQuantity(true));
+    };
+    const saveWhenHidden = () => { if (document.hidden) saveBeforeLeaving(); };
+    window.addEventListener("blur", saveBeforeLeaving);
+    document.addEventListener("visibilitychange", saveWhenHidden);
+    return () => {
+      window.removeEventListener("blur", saveBeforeLeaving);
+      document.removeEventListener("visibilitychange", saveWhenHidden);
+    };
+  }, [commitQuantity, hasDraft]);
+  const onCardBlur = (event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) commitQuantity(true);
+  };
+  const keepDraftForButton = (event: PointerEvent<HTMLButtonElement>) => {
+    // The card's own buttons consume the draft on click.
+    if (event.button === 0 && draftRef.current !== undefined) event.preventDefault();
   };
   const counts = <div className="activity-counts">
     <div className="activity-counter">
-      <button type="button" aria-label={`${english ? "Remove one" : "Quitar una de"} ${name}`} disabled={currentCount === 0} onClick={() => { setDraft(undefined); onRemove(); }}><Minus size={15} /></button>
-      <input className="activity-quantity" type="text" inputMode="numeric" autoComplete="off" disabled={inactive}
-        value={draft ?? String(currentCount)} placeholder={String(currentCount)} data-editing={!!edited} aria-invalid={invalid} aria-describedby={quantityHint}
-        aria-label={`${english ? "Quantity to add for" : "Cantidad a sumar de"} ${name}`}
-        onFocus={() => setDraft((current) => current ?? "")}
+      <button type="button" aria-label={`${clearing ? translate(language, "Poner en 0", "Reset") : translate(language, "Quitar una de", "Remove one")} ${name}`}
+        disabled={currentCount === 0} onPointerDown={keepDraftForButton} onClick={() => {
+          if (clearing) commitQuantity(true);
+          else { setDraft(undefined); onRemove(); inputRef.current?.blur(); }
+        }}><Minus size={15} /></button>
+      <input ref={inputRef} className="activity-quantity" type="text" inputMode="numeric" autoComplete="off" disabled={inactive}
+        value={draft ?? String(currentCount)} placeholder={String(currentCount)} data-editing={quantity !== undefined} aria-invalid={invalid} aria-describedby={quantityHint}
+        aria-label={`${english ? "Quantity for" : "Cantidad de"} ${name}`}
+        onFocus={() => setDraft(draftRef.current ?? "")}
         onChange={(event) => setDraft(event.currentTarget.value)}
-        onBlur={() => { if (!edited) setDraft(undefined); }}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && draft !== undefined) {
+          if (event.key === "Escape" && hasDraft) {
             event.preventDefault();
             setDraft("");
           }
-          if (event.key === "Enter" && edited && !activity.phaseCount) {
+          if (event.key === "Enter" && hasDraft) {
             event.preventDefault();
-            if (!event.repeat && canAdd) {
-              add();
-              event.currentTarget.blur();
-            }
+            if (!event.repeat) commitQuantity(true);
           }
         }} />
-      {!activity.phaseCount && !crateLabel && <button type="button" aria-label={addLabel} disabled={!canAdd} onClick={() => add()}><Plus size={19} /></button>}
+      {!activity.phaseCount && !crateLabel && <button type="button" aria-label={addLabel} disabled={!canAdd} onPointerDown={keepDraftForButton} onClick={() => commitQuantity(false)}><Plus size={19} /></button>}
     </div>
-    <small id={quantityHint} className={invalid ? "activity-quantity-error" : undefined} aria-live={draft === undefined ? undefined : "polite"}>
-      {invalid ? `${translate(language, "Entero de", "Whole number from")} 1 ${translate(language, "a", "to")} ${MAX_REWARD_QUANTITY}`
-        : edited && canAdd
-          ? `${translate(language, "Ronda", "Round")} ${currentCount} · ${activity.phaseCount ? translate(language, "Elige la fase", "Choose the phase") : `+${pointsLabel(activity.points * quantity, language)}`}`
+    <small id={quantityHint} className={invalid ? "activity-quantity-error" : undefined} aria-live={hasDraft ? "polite" : undefined}>
+      {invalid ? `${translate(language, "Entero de", "Whole number from")} 0 ${translate(language, "a", "to")} ${MAX_REWARD_QUANTITY}`
+        : clearing ? translate(language, "Poner en 0 esta actividad de la ronda", "Reset this activity for the current round")
+        : quantity !== undefined && canAdd
+          ? `${translate(language, "Ronda", "Round")} ${currentCount} · ${activity.phaseCount ? translate(language, "Elige la fase", "Choose the phase") : `+${pointsLabel(activity.points * (quantity ?? 1), language)}`}`
           : <>{translate(language, "Hoy", "Today")}&nbsp;{dailyCount} · {translate(language, "Histórico", "All time")}&nbsp;{totalCount}</>}
     </small>
   </div>;
   if (crateLabel) {
-    return <div className="prime-war-crate" title={activity.note}>
-      <button className="activity-reward-button" type="button" aria-label={addLabel} disabled={!canAdd} onClick={() => add()}>
-        <span>{crateLabel}</span><strong>+{activity.points * (canAdd ? quantity : 1)}</strong>
+    return <div className="prime-war-crate" title={activity.note} onBlur={onCardBlur}>
+      <button className="activity-reward-button" type="button" aria-label={addLabel} disabled={!canAdd} onPointerDown={keepDraftForButton} onClick={() => commitQuantity(false)}>
+        <span>{crateLabel}</span><strong>+{activity.points * (canAdd ? quantity ?? 1 : 1)}</strong>
       </button>
       {counts}
     </div>;
   }
   return (
-    <article className={`activity-card ${activity.phaseCount ? "phase-activity-card" : ""} ${inactive ? "disabled" : ""}`} title={activity.note}>
+    <article className={`activity-card ${activity.phaseCount ? "phase-activity-card" : ""} ${inactive ? "disabled" : ""}`} title={activity.note} onBlur={onCardBlur}>
       <div className="activity-points"><strong>{activity.phaseCount ? "1–3" : activity.points > 0 ? activity.points : "?"}</strong><small>PTS</small></div>
       <div className="activity-copy"><strong title={activity.names?.en}>{name}</strong><span>{activity.note ?? (english ? "Claimed reward" : "Recompensa reclamada")}</span></div>
       {activity.phaseCount && <div className="activity-phases" role="group" aria-label={`${name} · ${english ? "Highest phase reached" : "Fase más alta alcanzada"}`}>
-        {REWARD_PHASES.map((phase) => <button key={phase} className="activity-reward-button" type="button" disabled={!canAdd} onClick={() => add(phase)}>
-          <span>{translate(language, "Fase", "Phase")} {phase}</span>{phaseNames?.[phase - 1] && <span className="phase-boss-name">{phaseNames[phase - 1]}</span>}<strong>+{phase * (canAdd ? quantity : 1)}</strong>
+        {REWARD_PHASES.map((phase) => <button key={phase} className="activity-reward-button" type="button" disabled={!canAdd} onPointerDown={keepDraftForButton} onClick={() => commitQuantity(false, phase)}>
+          <span>{translate(language, "Fase", "Phase")} {phase}</span>{phaseNames?.[phase - 1] && <span className="phase-boss-name">{phaseNames[phase - 1]}</span>}<strong>+{phase * (canAdd ? quantity ?? 1 : 1)}</strong>
         </button>)}
       </div>}
       {counts}

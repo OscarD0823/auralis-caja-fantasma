@@ -77,7 +77,7 @@ export default function ActivityMapBoard({ activities, vision, language, renderA
   );
 
   return <section className="activity-board" aria-label={english ? "Quick reward tracking" : "Registro rápido de recompensas"}>
-    <p className="activity-quantity-help">{english ? "To add several rewards, type the quantity in the activity counter and use its add button." : "Para sumar varias recompensas, escribe la cantidad en el contador de la actividad y pulsa su botón de suma."}</p>
+    <p className="activity-quantity-help">{english ? "Type a quantity and leave the field to add it. Enter 0 to clear that activity for this round." : "Escribe una cantidad y sal del campo para sumarla. Escribe 0 para poner en cero esa actividad de la ronda."}</p>
     <div className={`common-activity-groups ${resonanceActive ? "resonance-activity-layout" : ""}`}>
       {resonanceActive ? <>{wheelRewards}{generalRewards}</> : <>{generalRewards}{wheelRewards}</>}
     </div>

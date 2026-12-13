@@ -16,7 +16,7 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.36.1 · Cantidad en el contador de cada actividad.** Escribe cuántas recompensas quieres sumar directamente en el contador. El botón de suma añade la cantidad a tus puntos registrados. [Qué cambió](docs/versiones/NOTAS-VERSION-1.36.1.md) · [Historial de versiones](docs/versiones/).
+**1.36.2 · Suma automática y corrección a cero.** Escribe una cantidad en el contador de la actividad y sal del campo para sumarla. Escribe 0 para poner en cero ese registro de la ronda. [Qué cambió](docs/versiones/NOTAS-VERSION-1.36.2.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 
