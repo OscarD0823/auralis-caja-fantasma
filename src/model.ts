@@ -75,6 +75,7 @@ export type Catalog = {
 
 export type PointAction = {
   id: string;
+  batchId?: string;
   activityId: string;
   activityName: string;
   visionId?: string;
@@ -146,6 +147,7 @@ export type ShinyModRecord = {
   groupName: string;
   variant: string;
   attempts: number;
+  attemptsUpdatedAt?: string;
   isShiny: boolean;
   /** 0 = no lo tengo; ausente = seguimiento anterior sin nivel registrado. */
   level?: number;
@@ -234,13 +236,19 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.35.1";
+export const APP_VERSION = "1.36.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
 export const CHARACTER_LIMIT = 12;
 export const GAME_DAY_TIME_ZONE = "America/Bogota";
 export const GAME_DAY_RESET_HOUR = 8;
+const GAME_DAY_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: GAME_DAY_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 export const REPOSITORY_URL = "https://github.com/OscarD0823/auralis-caja-fantasma";
 export const RELEASES_DOWNLOAD_URL = `${REPOSITORY_URL}/releases/latest`;
 export const WINDOWS_DOWNLOAD_URL = RELEASES_DOWNLOAD_URL;
@@ -254,6 +262,28 @@ export const BASELINE_BOX_POINTS: readonly number[] = [];
 
 export function createId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+}
+
+export const MAX_REWARD_QUANTITY = 1_000;
+
+export function validRewardQuantity(count: number) {
+  return Number.isInteger(count) && count >= 1 && count <= MAX_REWARD_QUANTITY;
+}
+
+export function createRewardActions(
+  activity: Activity,
+  tracking: Pick<PointAction, "characterIds" | "trackingMode" | "teamSessionId">,
+  { count = 1, vision, phase }: { count?: number; vision?: Vision; phase?: RewardPhase } = {},
+): PointAction[] {
+  const points = activityRewardPoints(activity, phase);
+  if (!points || (vision && !vision.enabled) || !validRewardQuantity(count)) return [];
+
+  const entryId = createId("claim");
+  const occurredAt = new Date().toISOString();
+  const reward = { ...tracking, activityId: activity.id, activityName: activity.name, visionId: vision?.id, visionName: vision?.name, points, occurredAt };
+  if (count === 1) return [{ ...reward, id: entryId }];
+  // Keep individual rewards available for corrections, backups and older syncing clients.
+  return Array.from({ length: count }, (_, index) => ({ ...reward, batchId: entryId, id: `${entryId}-${index + 1}` }));
 }
 
 export function clampNumber(value: number, min: number, max: number) {
@@ -586,12 +616,7 @@ export function gameDayKey(value: string | number | Date) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return "";
   const shifted = new Date(date.getTime() - GAME_DAY_RESET_HOUR * 60 * 60_000);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: GAME_DAY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(shifted);
+  const parts = GAME_DAY_FORMATTER.formatToParts(shifted);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
   const year = part("year");
   const month = part("month");

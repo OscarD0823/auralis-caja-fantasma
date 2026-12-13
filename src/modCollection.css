@@ -24,8 +24,20 @@
 .mod-variant-card { min-width: 0; padding: 10px; border: 1px solid #30444a; border-radius: 8px; background: #0a2029; }
 .mod-variant-card.is-owned { border-color: #34766f; background: #0c292f; }.mod-variant-card.is-shiny { border-color: #9a8142; background: linear-gradient(125deg, #34301e, #15262a); }
 .mod-variant-title { display: flex; flex-direction: column; min-height: 43px; gap: 5px; }.mod-variant-title strong { color: #d4e5e7; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }.mod-variant-title > span { display: flex; align-items: center; gap: 4px; color: #90adb3; font-size: 10px; }.is-owned .mod-variant-title > span { color: var(--cyan); }.is-shiny .mod-variant-title > span { color: #ffda7d; }
-.mod-level-controls { display: grid; grid-template-columns: minmax(0, 1fr) 35px; gap: 5px; margin-top: 8px; }.mod-level-controls select { width: 100%; min-width: 0; height: 35px; padding: 0 4px; color: #e3eeee; background: #061923; border: 1px solid #3c555c; border-radius: 6px; font-size: 11px; }.mod-level-controls > button, .mod-attempt-controls button { display: grid; place-items: center; padding: 0; border: 1px solid #36766e; border-radius: 6px; color: var(--cyan); background: #153b3d; cursor: pointer; }.mod-level-controls > button:disabled, .mod-attempt-controls button:disabled { opacity: .35; cursor: default; }
-.mod-attempt-controls { display: flex; align-items: center; gap: 5px; margin-top: 8px; }.mod-attempt-controls span { flex: 1; color: #b1c1bb; font-size: 10px; }.mod-attempt-controls button { width: 28px; height: 28px; }
+.mod-level-controls { display: flex; gap: 5px; margin-top: 8px; }
+.mod-level-controls select { flex: 1; min-width: 0; height: 35px; padding: 0 4px; color: #e3eeee; background: #061923; border: 1px solid #3c555c; border-radius: 6px; font-size: 11px; }
+.mod-level-controls > button, .mod-attempt-actions button { border: 1px solid #36766e; border-radius: 6px; color: #c0ece5; background: #153b3d; cursor: pointer; }
+.mod-level-controls > button { display: grid; place-items: center; width: 35px; padding: 0; }
+.mod-attempt-help { margin: 14px 0 0; color: #abc5c6; font-size: 12px; line-height: 1.5; }
+.mod-attempt-controls { display: grid; gap: 7px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #34515a; }
+.mod-attempt-total { display: flex; justify-content: space-between; align-items: center; gap: 5px; color: #c6dadd; font-size: 11px; }
+.mod-attempt-total strong { color: var(--cyan); font-size: 15px; font-variant-numeric: tabular-nums; }
+.mod-attempt-actions { display: grid; gap: 5px; }
+.mod-attempt-actions button { display: flex; align-items: center; gap: 5px; min-height: 36px; padding: 6px; font-size: 11px; text-align: start; }
+.mod-attempt-actions button svg { flex-shrink: 0; }
+.mod-attempt-actions button:disabled { opacity: .45; cursor: default; }
+.mod-attempt-actions .mod-mark-shiny { background: #322d20; border-color: #8f7545; color: #ffdc99; }
+@media (pointer: coarse) { .mod-attempt-actions button { min-height: 44px; } }
 .mod-collection-note { margin: 11px 0 0; color: #91aab2; font-size: 10px; line-height: 1.6; }.mod-collection-note a { color: #8cd3d8; }
 .mod-custom-records { margin-top: 14px; padding: 16px; }.mod-custom-records summary { cursor: pointer; color: #bfd2d5; font-size: 12px; }.mod-custom-form { display: flex; gap: 10px; align-items: end; margin: 17px 0; }.mod-custom-form label { flex: 1; max-width: 420px; }.mod-custom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }.mod-custom-grid > article > header { display: flex; justify-content: space-between; gap: 5px; padding: 9px 0; }.mod-custom-grid header strong, .mod-custom-grid header small { display: block; color: #bbd3d6; font-size: 12px; }.mod-custom-grid header small { margin-top: 4px; color: #91aab2; font-size: 10px; }
 @media (max-width: 1050px) { .mod-collection-summary { align-items: start; flex-direction: column; }.mod-collection-stats { gap: 35px; }.mod-family-row { grid-template-columns: 130px minmax(0, 1fr); }.mod-variant-grid { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); } }

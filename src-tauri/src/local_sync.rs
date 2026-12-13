@@ -188,6 +188,14 @@ fn mod_progress_rank(record: &Value) -> i64 {
     }
 }
 
+fn mod_attempts_time(record: &Value) -> &str {
+    record
+        .get("attemptsUpdatedAt")
+        .and_then(Value::as_str)
+        .filter(|stamp| stamp.len() == 24 && stamp.ends_with('Z'))
+        .unwrap_or("")
+}
+
 fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str) -> Value {
     let mut merged = current
         .and_then(Value::as_array)
@@ -235,7 +243,7 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
             } else {
                 &current_mod
             };
-            let existing_attempts = merged[index]
+            let existing_attempts = current_mod
                 .get("attempts")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
@@ -243,16 +251,27 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
                 .get("attempts")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
+            let existing_attempts_time = mod_attempts_time(&current_mod);
+            let incoming_attempts_time = mod_attempts_time(candidate);
+            let attempts = match incoming_attempts_time.cmp(existing_attempts_time) {
+                std::cmp::Ordering::Greater => incoming_attempts,
+                std::cmp::Ordering::Less => existing_attempts,
+                std::cmp::Ordering::Equal => existing_attempts.max(incoming_attempts),
+            };
+            let attempts_time = existing_attempts_time.max(incoming_attempts_time);
             if let Some(existing) = merged[index].as_object_mut() {
                 if let Some(owner) = candidate.get("characterId").and_then(Value::as_str) {
                     existing
                         .entry("characterId")
                         .or_insert_with(|| Value::String(owner.into()));
                 }
-                existing.insert(
-                    "attempts".into(),
-                    Value::Number(existing_attempts.max(incoming_attempts).into()),
-                );
+                existing.insert("attempts".into(), Value::Number(attempts.into()));
+                if !attempts_time.is_empty() {
+                    existing.insert(
+                        "attemptsUpdatedAt".into(),
+                        Value::String(attempts_time.into()),
+                    );
+                }
                 existing.insert(
                     "isShiny".into(),
                     Value::Bool(
@@ -1537,6 +1556,16 @@ mod tests {
             let merged = merge_id_array(Some(a), Some(b), "shinyMods");
             assert_eq!(merged[0]["level"], 8);
             assert_eq!(merged[0]["attempts"], 40);
+        }
+        let corrected_attempts =
+            json!([{"id":"mod-1","attempts":39,"attemptsUpdatedAt":"2026-11-17T14:03:00.000Z"}]);
+        for (a, b) in [
+            (&unknown, &corrected_attempts),
+            (&corrected_attempts, &unknown),
+        ] {
+            let merged = merge_id_array(Some(a), Some(b), "characterMods");
+            assert_eq!(merged[0]["attempts"], 39);
+            assert_eq!(merged[0]["attemptsUpdatedAt"], "2026-11-17T14:03:00.000Z");
         }
     }
 

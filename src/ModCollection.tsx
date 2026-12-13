@@ -1,10 +1,10 @@
 import { memo, useMemo, useState } from "react";
-import { Check, Gem, Minus, Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import { Gem, Minus, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import type { ShinyModRecord } from "./model";
 import { createId } from "./model";
 import CharacterSelector, { type CharacterSelectorProps } from "./CharacterSelector";
 import type { ShinyModCatalogItem } from "./shinyModsCatalog";
-import { catalogModRecordId, mergeModProgress, modLevel, setModProgress, type ModProgressValue } from "./modProgress";
+import { adjustModAttempts, catalogModRecordId, mergeModProgress, modLevel, setModProgress, type ModProgressValue } from "./modProgress";
 import "./modCollection.css";
 
 type CatalogModule = typeof import("./shinyModsCatalog");
@@ -68,10 +68,10 @@ function ModCollection({ catalog, records, characters, characterId, language, on
     };
     return [setModProgress(record, value, now), ...current];
   });
-  const adjustAttempts = (matching: ShinyModRecord[], amount: number) => {
-    const target = amount < 0 ? matching.find(record => record.attempts > 0) : matching[0];
-    if (target) onChange(current => current.map(record => record.id === target.id ? { ...record, attempts: Math.min(100_000, Math.max(0, record.attempts + amount)) } : record));
-  };
+  const adjustAttempts = (matches: (record: ShinyModRecord) => boolean, amount: -1 | 1) => onChange(current => {
+    const target = current.find((record) => matches(record) && (amount === -1 ? record.attempts > 0 : modLevel(record) === 17 && !record.isShiny));
+    return target ? current.map((record) => record.id === target.id ? adjustModAttempts(record, amount) : record) : current;
+  });
   const changePiece = (value: string) => { setPiece(value); setVariant("all"); };
 
   return <section className="page mod-collection-page">
@@ -105,13 +105,15 @@ function ModCollection({ catalog, records, characters, characterId, language, on
           </select>
         </label>
       </div>
-      <div className="mod-collection-result-count"><span>{rows.size} {tx("módulos", "mods")} · {visible.length} {tx("variantes", "variants")}</span><small>{tx("Cada variante guarda su propio nivel e intentos.", "Each variant keeps its own level and attempts.")}</small></div>
+      <p className="mod-attempt-help">{tx("Si falla la conversión de un duplicado de nivel 17, pulsa «Registrar fallo». Cuando salga Brillante, pulsa «Marcar Brillante».", "If converting a level 17 duplicate fails, select ‘Log failed attempt’. When you get Shiny, select ‘Mark Shiny’.")}</p>
+      <div className="mod-collection-result-count"><span>{rows.size} {tx("módulos", "mods")} · {visible.length} {tx("variantes", "variants")}</span></div>
       <div className="mod-collection-scroll" tabIndex={0} aria-label={tx("Módulos y variantes", "Mods and variants")}>
         {[...rows.entries()].map(([key, row]) => <section className="mod-family-row" key={key} data-mod-family={row.item.baseEnglishName}>
           <header><span>{row.item.groupName}</span><h3>{en ? row.item.baseEnglishName : row.item.baseName}</h3>{!en && <small>{row.item.baseEnglishName}</small>}{row.item.scenarioId && <b className="mod-abyss-badge">{tx("NUEVO · ISLAS DEL ABISMO", "NEW · ISLES OF ABYSS")}</b>}</header>
           <div className="mod-variant-grid">{row.variants.map(item => {
             const matching = buckets.get(item.id) ?? [], record = progress(item);
-            return <ModVariantCard key={item.id} itemId={item.id} name={`${row.item.baseName} · ${item.variant}`} variant={catalog.modVariantName(item.variant, en)} record={record} attempts={matching.reduce((sum, entry) => sum + entry.attempts, 0)} en={en} onLevel={value => setLevel(item, value)} onAttempt={amount => adjustAttempts(matching, amount)} />;
+            const variantName = catalog.modVariantName(item.variant, en);
+            return <ModVariantCard key={item.id} itemId={item.id} name={`${en ? row.item.baseEnglishName : row.item.baseName} · ${variantName}`} variant={variantName} record={record} attempts={matching.reduce((sum, entry) => sum + entry.attempts, 0)} en={en} onLevel={value => setLevel(item, value)} onAttempt={amount => adjustAttempts(entry => canonical(entry.catalogId) === item.id, amount)} />;
           })}</div>
         </section>)}
         {visible.length === 0 && <div className="empty-card"><Search size={25} /><strong>{tx("No hay módulos con estos filtros", "No mods match these filters")}</strong><button type="button" className="secondary compact" onClick={() => { setPiece("all"); setVariant("all"); setStatus("all"); setSearch(""); }}>{tx("Ver toda la colección", "View the whole collection")}</button></div>}
@@ -122,7 +124,7 @@ function ModCollection({ catalog, records, characters, characterId, language, on
 
     <details className="panel mod-custom-records"><summary>{tx("Otros registros y módulos personalizados", "Other records and custom mods")} ({otherRecords.length})</summary>
       <form className="mod-custom-form" onSubmit={event => { event.preventDefault(); const name = custom.trim(); if (!name) return; onChange(current => [{ id: createId("shiny"), modName: name, groupName: tx("Módulo personalizado", "Custom mod"), variant: tx("Personalizado", "Custom"), attempts: 0, isShiny: false, level: 0, createdAt: new Date().toISOString() }, ...current]); setCustom(""); }}><label>{tx("Nombre del módulo", "Mod name")}<input value={custom} onChange={event => setCustom(event.target.value)} maxLength={120} /></label><button type="submit" className="secondary" disabled={!custom.trim()}><Plus size={16} />{tx("Agregar", "Add")}</button></form>
-      <div className="mod-custom-grid">{otherRecords.map(record => <article key={record.id}><header><div><strong>{record.modName}</strong><small>{record.groupName}</small></div><button type="button" className="shiny-delete" aria-label={`${tx("Eliminar", "Delete")} ${record.modName}`} onClick={() => onChange(current => current.filter(item => item.id !== record.id))}><Trash2 size={15} /></button></header><ModVariantCard itemId={record.id} name={record.modName} variant={record.variant} record={record} attempts={record.attempts} en={en} onLevel={value => onChange(current => current.map(item => item.id === record.id ? setModProgress(item, value) : item))} onAttempt={amount => adjustAttempts([record], amount)} /></article>)}</div>
+      <div className="mod-custom-grid">{otherRecords.map(record => <article key={record.id}><header><div><strong>{record.modName}</strong><small>{record.groupName}</small></div><button type="button" className="shiny-delete" aria-label={`${tx("Eliminar", "Delete")} ${record.modName}`} onClick={() => onChange(current => current.filter(item => item.id !== record.id))}><Trash2 size={15} /></button></header><ModVariantCard itemId={record.id} name={record.modName} variant={record.variant} record={record} attempts={record.attempts} en={en} onLevel={value => onChange(current => current.map(item => item.id === record.id ? setModProgress(item, value) : item))} onAttempt={amount => adjustAttempts(entry => entry.id === record.id, amount)} /></article>)}</div>
     </details>
   </section>;
 }
@@ -131,16 +133,24 @@ export default memo(ModCollection);
 
 function ModVariantCard({ itemId, name, variant, record, attempts, en, onLevel, onAttempt }: {
   itemId: string; name: string; variant: string; record?: ShinyModRecord; attempts: number; en: boolean;
-  onLevel: (value: ModProgressValue) => void; onAttempt: (amount: number) => void;
+  onLevel: (value: ModProgressValue) => void; onAttempt: (amount: -1 | 1) => void;
 }) {
   const level = modLevel(record);
   const value = record?.isShiny ? "shiny" : level === undefined ? "unknown" : String(level);
+  const canConvert = level === 17 && !record?.isShiny;
   return <div className={`mod-variant-card ${record?.isShiny ? "is-shiny" : level ? "is-owned" : ""}`} data-mod-id={itemId}>
     <div className="mod-variant-title"><strong>{variant}</strong><span>{record?.isShiny ? <><Sparkles size={12} /> Shiny</> : level === undefined ? (en ? "Level unknown" : "Sin nivel") : level === 0 ? (en ? "Missing" : "No lo tengo") : `${en ? "Lv." : "Nv."} ${level}`}</span></div>
     <div className="mod-level-controls"><select aria-label={`${en ? "Level of" : "Nivel de"} ${name}`} value={value} onChange={event => onLevel(event.target.value === "shiny" ? "shiny" : Number(event.target.value))}>
       {level === undefined && <option value="unknown" disabled>{en ? "Level unknown" : "Sin nivel"}</option>}
       <option value="0">{en ? "I don't have it" : "No lo tengo"}</option>{Array.from({ length: 17 }, (_, index) => <option key={index + 1} value={index + 1}>{en ? "Level" : "Nivel"} {index + 1}</option>)}<option value="shiny">{en ? "Shiny obtained" : "Brillante (Shiny)"}</option>
-    </select><button type="button" disabled={record?.isShiny} aria-label={`${level === 17 ? (en ? "Mark Shiny" : "Marcar Shiny") : (en ? "Increase level" : "Subir nivel")} · ${name}`} onClick={() => onLevel(level === 17 ? "shiny" : (level ?? 0) + 1)}>{record?.isShiny ? <Check size={17} /> : level === 17 ? <Gem size={17} /> : <Plus size={17} />}</button></div>
-    {(level === 17 || attempts > 0) && <div className="mod-attempt-controls"><span>{attempts} {en ? "failed +17" : "+17 fallidos"}</span><button type="button" disabled={attempts === 0} aria-label={`${en ? "Subtract attempt" : "Restar intento"} · ${name}`} onClick={() => onAttempt(-1)}><Minus size={13} /></button><button type="button" disabled={level !== 17 || record?.isShiny} aria-label={`${en ? "Another +17 failed" : "Otro +17 no se convirtió"} · ${name}`} onClick={() => onAttempt(1)}><Plus size={13} /></button></div>}
+    </select>{level !== 17 && <button type="button" aria-label={`${en ? "Increase level" : "Subir nivel"} · ${name}`} onClick={() => onLevel((level ?? 0) + 1)}><Plus size={17} /></button>}</div>
+    {(level === 17 || attempts > 0) && <div className="mod-attempt-controls">
+      <div className="mod-attempt-total"><span>{en ? "Failed attempts" : "Intentos fallidos"}</span><strong>{attempts}</strong></div>
+      <div className="mod-attempt-actions">
+        {canConvert && <button type="button" aria-label={`${en ? "Log failed attempt" : "Registrar fallo"} · ${name}`} onClick={() => onAttempt(1)}><Plus size={14} />{en ? "Log failed attempt" : "Registrar fallo"}</button>}
+        <button type="button" disabled={attempts === 0} aria-label={`${en ? "Remove one failed attempt" : "Quitar un intento fallido"} · ${name}`} onClick={() => onAttempt(-1)}><Minus size={14} />{en ? "Remove one" : "Quitar 1"}</button>
+        {canConvert && <button className="mod-mark-shiny" type="button" aria-label={`${en ? "Mark Shiny" : "Marcar Brillante"} · ${name}`} onClick={() => onLevel("shiny")}><Gem size={14} />{en ? "Mark Shiny" : "Marcar Brillante"}</button>}
+      </div>
+    </div>}
   </div>;
 }

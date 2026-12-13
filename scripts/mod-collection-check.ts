@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { catalogModRecordId, mergeModProgress, modLevel, modRecordCharacterId, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
+import { adjustModAttempts, catalogModRecordId, mergeModProgress, modLevel, modRecordCharacterId, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
 import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncPayload, personalDurableHistoryCount, personalSyncPayload, recoverPersonalBackup } from "../src/storage.ts";
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
@@ -51,6 +51,20 @@ for (const [a, b] of [[updated, stale], [stale, updated]]) {
   assert.equal(result.shinyMods[0].level, 8);
   assert.equal(result.shinyMods[0].isShiny, false);
   assert.equal(result.shinyMods[0].attempts, 40);
+}
+const extraFailure = adjustModAttempts(record, 1, Date.parse(t2));
+const correctedFailures = adjustModAttempts(adjustModAttempts(extraFailure, -1, Date.parse(t2)), -1, Date.parse(t2));
+assert.equal(extraFailure.attempts, 32);
+assert.equal(correctedFailures.attempts, 30);
+assert.equal(correctedFailures.levelUpdatedAt, record.levelUpdatedAt);
+for (const olderFailures of [extraFailure, record]) {
+  const current = { ...state, shinyMods: [correctedFailures] };
+  const previous = { ...state, shinyMods: [olderFailures] };
+  for (const [a, b] of [[current, previous], [previous, current]]) {
+    const result = mergePersonalSyncPayload(a, personalSyncPayload(b));
+    assert.equal(result.shinyMods[0].attempts, 30);
+    assert.equal(result.shinyMods[0].attemptsUpdatedAt, correctedFailures.attemptsUpdatedAt);
+  }
 }
 const malformed = importState(JSON.stringify({ ...state, shinyMods: [{ ...old, level: 500, levelUpdatedAt: "invalid" }] }));
 assert.equal(malformed.shinyMods[0].level, 17);

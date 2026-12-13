@@ -1,4 +1,4 @@
-const CACHE = "caja-fantasma-web-v1.35.1";
+const CACHE = "caja-fantasma-web-v1.36.0";
 const shell = new URL("./", self.registration.scope).href;
 self.addEventListener("install", (event) => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);

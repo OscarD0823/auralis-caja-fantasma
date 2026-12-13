@@ -15,6 +15,18 @@
 .progress-page .hero-actions { gap: 6px; }
 .progress-page .hero-actions > button { min-height: 34px; padding: 6px 9px; font-size: 10px; gap: 5px; }
 .progress-page .hero-actions > button > svg { width: 15px; height: 15px; }
+.reward-quantity-dialog { width: min(432px, 100%); padding: 22px clamp(16px, 4vw, 26px); }
+.reward-quantity-dialog h2 { margin: 0 36px 5px 0; font-size: 22px; }
+.reward-quantity-destination { margin: 0 0 18px; color: #9db9bc; font-size: 13px; overflow-wrap: anywhere; }
+.reward-quantity-form { display: grid; gap: 12px; }
+.reward-quantity-form label { display: grid; gap: 6px; min-width: 0; color: #c0dcdd; font-size: 12px; }
+.reward-quantity-form select, .reward-quantity-form input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid #51737a; border-radius: 7px; background: #0a1b26; color: #e7f7f6; font: inherit; font-size: 16px; }
+.reward-quantity-form [aria-invalid="true"] { border-color: #db958c; }
+.reward-quantity-form [role="alert"] { color: #ffc5bc; font-size: 12px; }
+.reward-quantity-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; padding: 11px 12px; border-radius: 7px; background: #10383d; color: #b9dada; font-size: 13px; }
+.reward-quantity-total strong { color: #caffee; font-size: 17px; }
+.reward-quantity-actions { margin-top: 2px; flex-wrap: wrap; }
+.reward-quantity-actions button { min-height: 44px; }
 .progress-page .progress-hero .counter-chest { width: 108px; height: 122px; right: 12px; top: 24px; }
 .progress-page .counter-chest-scene { transform: scale(.28); }
 .progress-page .chance-card { min-height: 0; padding: 14px; }

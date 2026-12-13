@@ -62,7 +62,7 @@ import { ShinyModuleMark } from "./GameLogoMark";
 import ConsoleGlyph from "./ConsoleGlyph";
 import { recentConnectedDevices, type DeviceKind } from "./devicePresence";
 import { GRAVITY_EVENT_IMAGE_A, GRAVITY_EVENT_IMAGE_B, LUNAR_EVENT_IMAGE, SYMBIOSIS_EVENT_IMAGE, visionVisualImage, visionVisualTheme } from "./assets";
-import type { Activity, ActivityHistoryRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointerShape, PointRoundRecord, PointRoundTrigger, RewardPhase, Settings, Vision, WhaleCounterStyle } from "./model";
+import type { Activity, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointerShape, PointRoundRecord, PointRoundTrigger, RewardPhase, Settings, Vision, WhaleCounterStyle } from "./model";
 import {
   APP_VERSION,
   ANDROID_APK_URL,
@@ -79,7 +79,6 @@ import {
   WINDOWS_DOWNLOAD_URL,
   actionCharacterIds,
   activityHistorySummary,
-  activityRewardPoints,
   applyRemoteCatalog,
   applyScheduledVision,
   actionsForCharacter,
@@ -92,6 +91,7 @@ import {
   computeCycle,
   computeGravityWhale,
   createId,
+  createRewardActions,
   detachCharacterFromActions,
   echoWarPortalStatus,
   formatCompactDuration,
@@ -107,7 +107,7 @@ import {
   splitPlatformCarryover,
   validateCatalog,
 } from "./model";
-import { STORAGE_KEY, applyPersonalSyncPayload, exportState, hasIntentionalActionDeletions, importState, loadPersonalSyncUpdatedAt, loadState, mergePersonalSyncPayload, personalDurableHistoryCount, personalHistoryCount, personalSyncPayload, pointerSettings, recoverPersonalBackup, savePersonalSyncUpdatedAt, saveState, type PositionedOverlay } from "./storage";
+import { STORAGE_KEY, activityRecordFromAction, applyPersonalSyncPayload, exportState, hasIntentionalActionDeletions, importState, loadPersonalSyncUpdatedAt, loadState, mergePersonalSyncPayload, personalDurableHistoryCount, personalHistoryCount, personalSyncPayload, pointerSettings, recoverPersonalBackup, savePersonalSyncUpdatedAt, saveState, type PositionedOverlay } from "./storage";
 import { isValidLocalSyncAddress, localSyncTargetAddressSpace, splitLocalSyncAddress } from "./localSyncAddress";
 import { UI_LANGUAGES, detectUiLanguage, localeForLanguage, translate, type UiLanguage } from "./i18n";
 import AppTutorial from "./AppTutorial";
@@ -133,6 +133,7 @@ import RewardProgressBar from "./RewardProgressBar";
 import ObservedProbability from "./ObservedProbability";
 import CrateHistoryCard from "./CrateHistoryCard";
 import ActivityMapBoard from "./ActivityMapBoard";
+import RewardQuantityDialog from "./RewardQuantityDialog";
 import MigrationGuide from "./MigrationGuide";
 
 type ShinyCatalogModule = typeof import("./shinyModsCatalog");
@@ -219,6 +220,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.36.0", date: "13 de diciembre de 2026", title: "Registrar varias recompensas y contar fallos en Módulos", items: ["En Caja, «Registrar cantidad» muestra cuántos puntos vas a sumar y guarda las recompensas juntas.", "Los módulos muestran «Intentos fallidos», con acciones para registrar un fallo, corregir el conteo o marcar Brillante."] },
   { version: "1.35.1", date: "2 de diciembre de 2026", title: "Contador de la Guerra del Eco", items: ["Los Movimientos Resonantes están disponibles todo el día.", "La Guerra del Eco alterna 30 minutos de espera y 30 minutos abierta. El reloj indica cuándo abre o cierra el portal."] },
   { version: "1.35.0", date: "28 de noviembre de 2026", title: "Cambiar personaje en puntos y formas de puntero", items: ["Cambiar personaje aparece junto al total de puntos y permite ir a crear otro perfil.", "El puntero ofrece Punto, Cruz, Mira abierta, Aro, Rombo y Aro con punto en Windows y Android. Cada forma usa tu color elegido."] },
   { version: "1.34.0", date: "28 de noviembre de 2026", title: "Selector de personaje y ayuda del Eco", items: ["Personajes, Módulos y Caja comparten la selección del personaje activo. Al crear uno nuevo queda activo de inmediato.", "La ayuda de Resonancia discordante muestra de forma automática las reglas anunciadas al comenzar el mantenimiento del 2 de diciembre."] },
@@ -899,6 +901,8 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [introVisible, setIntroVisible] = useState(true);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [rewardQuantityOpen, setRewardQuantityOpen] = useState(false);
+  const closeRewardQuantity = useCallback(() => setRewardQuantityOpen(false), []);
   const [tutorialNotice, setTutorialNotice] = useState(() => {
     try { return !localStorage.getItem(STORAGE_KEY) && !localStorage.getItem("caja-fantasma.tutorial.seen.v1"); } catch { return false; }
   });
@@ -1767,64 +1771,56 @@ export default function App() {
     });
   }, [state.settings.autoStartEnabled]);
 
-  const addActivity = (activity: Activity, vision?: Vision, phase?: RewardPhase) => {
-    const points = activityRewardPoints(activity, phase);
-    if (!points || (vision && !vision.enabled)) return;
+  const addActivity = (activity: Activity, vision?: Vision, phase?: RewardPhase, count = 1) => {
     if (isTeamMode && !teamReady) {
-      setToast("Selecciona al menos dos personajes para registrar en Equipo");
+      setToast(tx("Selecciona al menos dos personajes para registrar en Equipo", "Select at least two characters to log team rewards"));
       window.setTimeout(() => setToast(""), 2600);
       return;
     }
-    const action: PointAction = {
-      id: createId("claim"),
-      activityId: activity.id,
-      activityName: activity.name,
-      visionId: vision?.id,
-      visionName: vision?.name,
-      points,
-      occurredAt: new Date().toISOString(),
+    const rewards = createRewardActions(activity, {
       characterIds: isTeamMode ? [...state.teamMemberIds] : [activeCharacter.id],
       trackingMode: isTeamMode ? "team" : "solo",
       teamSessionId: isTeamMode ? state.activeTeamSessionId : undefined,
-    };
-    const historyRecord: ActivityHistoryRecord = {
-      id: action.id,
-      activityId: action.activityId,
-      activityName: action.activityName,
-      visionId: action.visionId,
-      visionName: action.visionName,
-      points: action.points,
-      count: 1,
-      occurredAt: action.occurredAt,
-    };
-    commitState((current) => ({ ...current, actions: [...current.actions, action], activityHistory: [...current.activityHistory, historyRecord].slice(-100_000) }));
+    }, { count, vision, phase });
+    if (!rewards.length) return;
+    const history = rewards.map(activityRecordFromAction);
+    commitState((current) => ({ ...current, actions: [...current.actions, ...rewards], activityHistory: [...current.activityHistory, ...history].slice(-100_000) }));
     const name = activityName(activity, language);
-    setToast(isTeamMode ? `+${points} para ${state.teamMemberIds.length} personajes · ${name}` : `+${points} · ${name}`);
+    const points = pointsLabel(rewards[0].points * rewards.length, language);
+    const description = count === 1 ? name : `${count} × ${name}`;
+    setToast(isTeamMode
+      ? `+${points} ${tx("para", "for")} ${state.teamMemberIds.length} ${tx("personajes", "characters")} · ${description}`
+      : `+${points} · ${description}`);
     window.setTimeout(() => setToast(""), 1800);
   };
 
-  const removeActionFromCurrentTracking = (actionId: string) => {
+  const removeActionsFromCurrentTracking = (ids: ReadonlySet<string>) => {
     commitState((current) => {
       const actions = isTeamMode
-        ? current.actions.filter((action) => action.id !== actionId)
-        : detachCharacterFromActions(current.actions, activeCharacter.id, new Set([actionId]));
-      const removedGlobally = !actions.some((action) => action.id === actionId);
-      const activityHistory = removedGlobally ? current.activityHistory.filter((record) => record.id !== actionId) : current.activityHistory;
-      const deletedActionIds = removedGlobally
-        ? [...current.deletedActionIds.filter((id) => id !== actionId), actionId].slice(-20_000)
-        : current.deletedActionIds;
+        ? current.actions.filter((action) => !ids.has(action.id))
+        : detachCharacterFromActions(current.actions, activeCharacter.id, ids);
+      const remainingIds = new Set(actions.map((action) => action.id));
+      const removed = new Set([...ids].filter((id) => !remainingIds.has(id)));
+      const activityHistory = removed.size ? current.activityHistory.filter((record) => !removed.has(record.id)) : current.activityHistory;
+      const deletedActionIds = removed.size ? [...current.deletedActionIds.filter((id) => !removed.has(id)), ...removed].slice(-20_000) : current.deletedActionIds;
       return { ...current, actions, deletedActionIds, activityHistory };
     });
   };
 
   const removeLastActivity = (activityId: string, visionId?: string) => {
-    const action = [...currentActions].reverse().find((item) => `${item.visionId ?? "pro"}:${item.activityId}` === `${visionId ?? "pro"}:${activityId}`);
-    if (action) removeActionFromCurrentTracking(action.id);
+    const action = [...currentPointRoundActions].reverse().find((item) => item.activityId === activityId && item.visionId === visionId);
+    if (action) removeActionsFromCurrentTracking(new Set([action.id]));
   };
 
   const undoLastAction = () => {
     const action = currentActions.at(-1);
-    if (action) removeActionFromCurrentTracking(action.id);
+    if (!action) return;
+    const undone = action.batchId ? currentActions.filter((item) => item.batchId === action.batchId) : [action];
+    removeActionsFromCurrentTracking(new Set(undone.map((item) => item.id)));
+    if (undone.length > 1) {
+      setToast(`${tx("Registro deshecho", "Entry undone")} · ${undone.length} ${tx("recompensas", "rewards")}`);
+      window.setTimeout(() => setToast(""), 2200);
+    }
   };
 
   const saveCurrentPointRound = () => {
@@ -2187,6 +2183,12 @@ export default function App() {
       {closeBusy && <div className="progress-saving" role="status" aria-live="polite"><Save size={25} /><strong>{tx("Guardando tu progreso…", "Saving your progress…")}</strong><span>{tx("Preparando un cierre seguro", "Preparing a safe close")}</span></div>}
       {introVisible && <StartupIntro language={language} onSkip={() => setIntroVisible(false)} />}
       {tutorialOpen && !introVisible && <AppTutorial language={language} onClose={finishTutorial} onVisit={targetTab => { setTab(targetTab); finishTutorial(); }} />}
+      {tab === "progress" && rewardQuantityOpen && <RewardQuantityDialog activities={state.catalog.proActivities} vision={selectedVision} language={language}
+        destination={isTeamMode ? `${tx("Equipo", "Team")} · ${state.teamMemberIds.length} ${tx("personajes", "characters")}` : activeCharacter.name}
+        onClose={closeRewardQuantity} onAdd={(activity, vision, phase, count) => {
+          addActivity(activity, vision, phase, count);
+          closeRewardQuantity();
+        }} />}
       {toast && <div className="toast" role="status"><Check size={17} />{toast}</div>}
 
       <aside className="sidebar">
@@ -2271,10 +2273,11 @@ export default function App() {
                   <p>{isTeamMode ? `${currentClaims} ${english ? (currentClaims === 1 ? "shared reward" : "shared rewards") : (currentClaims === 1 ? "recompensa compartida" : "recompensas compartidas")}. ${tx("Se suman al intento individual de cada integrante.", "They are added to every member's individual attempt.")}` : `${currentClaims} ${english ? (currentClaims === 1 ? "claimed reward" : "claimed rewards") : (currentClaims === 1 ? "recompensa reclamada" : "recompensas reclamadas")}. ${tx("La caja puede salir antes: regístrala cuando aparezca.", "The crate may drop early: record it when it appears.")}`}</p>
                   <RewardProgressBar value={currentPoints} target={target} label={tx("Progreso del intento", "Attempt progress")} />
                   <div className="hero-actions">
+                    <button type="button" className="secondary" aria-haspopup="dialog" disabled={!personalRestoreReady || !teamReady} onClick={() => setRewardQuantityOpen(true)}><Plus size={18} /> {tx("Registrar cantidad", "Log a quantity")}</button>
                     {!isTeamMode && <button type="button" className="primary" disabled={currentActions.length === 0} onClick={() => markBox("normal")}><Box size={19} /> {tx("¡Salió la caja!", "The crate dropped!")}</button>}
                     {!isTeamMode && platformMailAvailable && <button type="button" className="secondary platform-mail-button" disabled={currentActions.length === 0} onClick={() => markBox("platform-mail")}><Mail size={18} /> {tx("Llegó por Plataformas", "Platforms mail arrived")}</button>}
                     {isTeamMode && <button type="button" className="primary" onClick={startNewTeamCount}><Users size={18} /> {tx("Nuevo conteo de Equipo", "New Team count")}</button>}
-                    <button type="button" className="secondary" disabled={currentActions.length === 0} onClick={undoLastAction}><Undo2 size={18} /> {tx("Deshacer último", "Undo last")}</button>
+                    <button type="button" className="secondary" disabled={currentActions.length === 0} onClick={undoLastAction}><Undo2 size={18} /> {tx("Deshacer último registro", "Undo last entry")}</button>
                     <button type="button" className="secondary" disabled={currentPointRoundActions.length === 0} onClick={saveCurrentPointRound}><Save size={18} /> {tx("Guardar ronda", "Save round")}</button>
                   </div>
                 </div>

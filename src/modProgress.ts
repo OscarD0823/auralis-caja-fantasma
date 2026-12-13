@@ -36,6 +36,14 @@ export function setModProgress(record: ShinyModRecord, value: ModProgressValue, 
   };
 }
 
+export function adjustModAttempts(record: ShinyModRecord, change: -1 | 1, now = Date.now()): ShinyModRecord {
+  const attempts = Math.min(100_000, Math.max(0, record.attempts + change));
+  if (attempts === record.attempts) return record;
+  const previous = Date.parse(record.attemptsUpdatedAt ?? "");
+  const updatedAt = Math.max(now, (Number.isFinite(previous) ? previous : 0) + 1);
+  return { ...record, attempts, attemptsUpdatedAt: new Date(updatedAt).toISOString() };
+}
+
 function progressTime(record: ShinyModRecord) {
   const date = record.levelUpdatedAt ?? (record.isShiny ? record.obtainedAt : undefined);
   return date && Number.isFinite(Date.parse(date)) ? Date.parse(date) : 0;
@@ -46,10 +54,13 @@ export function mergeModProgress(existing: ShinyModRecord, candidate: ShinyModRe
   const difference = progressTime(candidate) - progressTime(existing);
   const rank = (record: ShinyModRecord) => record.isShiny ? 18 : normalizeModLevel(record.level) ?? -1;
   const winner = difference > 0 || (difference === 0 && rank(candidate) > rank(existing)) ? candidate : existing;
+  const attemptDifference = (Date.parse(candidate.attemptsUpdatedAt ?? "") || 0) - (Date.parse(existing.attemptsUpdatedAt ?? "") || 0);
+  const attempts = attemptDifference > 0 || (attemptDifference === 0 && candidate.attempts > existing.attempts) ? candidate : existing;
   return {
     ...existing,
     characterId: existing.characterId ?? candidate.characterId,
-    attempts: Math.max(existing.attempts, candidate.attempts),
+    attempts: attempts.attempts,
+    attemptsUpdatedAt: attempts.attemptsUpdatedAt,
     isShiny: winner.isShiny,
     level: winner.level,
     levelUpdatedAt: winner.levelUpdatedAt,

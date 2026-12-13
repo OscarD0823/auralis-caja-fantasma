@@ -87,6 +87,7 @@ function sanitizeShinyMods(value: unknown, characters: CharacterProfile[]): Shin
       groupName: candidate.groupName,
       variant: candidate.variant,
       attempts: Math.min(100_000, Math.max(0, Math.floor(Number(candidate.attempts) || 0))),
+      ...(typeof candidate.attemptsUpdatedAt === "string" && Number.isFinite(Date.parse(candidate.attemptsUpdatedAt)) ? { attemptsUpdatedAt: new Date(candidate.attemptsUpdatedAt).toISOString() } : {}),
       isShiny: candidate.isShiny === true,
       ...(normalizeModLevel(candidate.level) !== undefined ? { level: candidate.isShiny === true ? 17 : normalizeModLevel(candidate.level) } : {}),
       ...(typeof candidate.levelUpdatedAt === "string" && Number.isFinite(Date.parse(candidate.levelUpdatedAt)) ? { levelUpdatedAt: new Date(candidate.levelUpdatedAt).toISOString() } : {}),
@@ -125,7 +126,7 @@ function sanitizeDeletedActionIds(value: unknown): string[] {
   }))].slice(-MAX_DELETED_ACTION_IDS);
 }
 
-function activityRecordFromAction(action: PointAction): ActivityHistoryRecord {
+export function activityRecordFromAction(action: PointAction): ActivityHistoryRecord {
   return {
     id: action.id,
     activityId: action.activityId,

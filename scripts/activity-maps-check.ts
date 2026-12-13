@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import catalog from "../catalog/visions.json" with { type: "json" };
 import { activitiesByMap, activityMapId, isPrimeWarCrate, PRIME_WAR_CRATES, PRIME_WAR_DIFFICULTIES, primeWarCrateId } from "../src/activityMaps.ts";
 import { activityMapName, localizedActivityRecord, primeWarDifficultyName } from "../src/gameNames.ts";
-import { activityRewardPoints, applyRemoteCatalog, REWARD_PHASES, type Activity, type Catalog } from "../src/model.ts";
-import { initialState } from "../src/storage.ts";
+import { activityHistorySummary, activityRewardPoints, actionsForCharacter, applyRemoteCatalog, buildPointRoundBreakdown, createRewardActions, MAX_REWARD_QUANTITY, REWARD_PHASES, type Activity, type Catalog } from "../src/model.ts";
+import { activityRecordFromAction, applyPersonalSyncPayload, initialState, personalSyncPayload } from "../src/storage.ts";
 
 const groups = activitiesByMap(catalog.proActivities as Activity[]);
 assert.deepEqual(groups.find((map) => map.id === "general")!.activities.map((activity) => activity.id), ["pro-monolith-boss", "pro-silo"]);
@@ -65,4 +65,27 @@ assert.equal(updated.actions[0].points, 2, "Previously claimed points retain the
 assert.equal(localizedActivityRecord(updated.actions[0], updated.catalog, "es").activityName, "Guerra Pro");
 assert.deepEqual(updated.catalog.eventTiming, previous.catalog.eventTiming, "Map selection must not change the public wheel schedule.");
 assert.notEqual(catalog.proActivities.find((activity) => activity.id === "manibus-war")!.id, previous.actions[0].activityId);
-console.log("Mapas OK: agrupacion compatible, contadores independientes de 1 punto, recompensas sin clasificar accesibles e historial intacto.");
+
+const player = { trackingMode: "solo" as const, characterIds: [updated.activeCharacterId] };
+const silo = updated.catalog.proActivities.find((activity) => activity.id === "pro-silo")!;
+const rewards = createRewardActions(silo, player, { count: 100 });
+assert.equal(rewards.length, 100);
+assert.equal(new Set(rewards.map((reward) => reward.id)).size, 100);
+assert(rewards[0].batchId && rewards.every((reward) => reward.batchId === rewards[0].batchId));
+assert.equal(createRewardActions(silo, player)[0].batchId, undefined);
+for (const count of [0, -1, 1.5, NaN, Infinity, MAX_REWARD_QUANTITY + 1]) {
+  assert.deepEqual(createRewardActions(silo, player, { count }), []);
+}
+const lea = updated.catalog.proActivities.find((activity) => activity.id === "manibus-lea")!;
+assert.deepEqual(createRewardActions(lea, player, { count: 4 }), []);
+const team = { trackingMode: "team" as const, teamSessionId: "qa-team", characterIds: [...player.characterIds, "alt"] };
+const phases = createRewardActions(lea, team, { count: 4, phase: 3 });
+assert.equal(actionsForCharacter(phases, "alt").reduce((sum, action) => sum + action.points, 0), 12);
+assert.equal(buildPointRoundBreakdown(phases)[0].count, 4);
+const stateWithBatch = { ...updated, actions: rewards, activityHistory: rewards.map(activityRecordFromAction) };
+const restored = applyPersonalSyncPayload(initialState(), personalSyncPayload(stateWithBatch));
+assert.equal(restored.actions.length, 100);
+assert.equal(restored.actions[0].batchId, rewards[0].batchId);
+assert.equal(activityHistorySummary(restored.activityHistory).totalPoints, 100);
+assert.equal(activityHistorySummary(restored.activityHistory).totalCount, 100);
+console.log("Mapas y cantidades OK: puntos por recompensa, fases, equipo, historial y respaldo.");
