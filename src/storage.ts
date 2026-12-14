@@ -2,7 +2,7 @@ import defaultCatalog from "../catalog/visions.json" with { type: "json" };
 import type { AccountProfile, ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
 import { DEFAULT_ACCOUNT_NAME, DEFAULT_CHARACTER_ID, DEFAULT_CHARACTER_NAME, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, accountTrackingId, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, accountIdForTrackingId, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
-import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
+import { catalogModRecordId, mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
 
 export const STORAGE_KEY = "caja-fantasma.once-human.state.v1";
 const SAFETY_BACKUP_KEY = "caja-fantasma.once-human.safety-backup.v1";
@@ -114,6 +114,7 @@ function sanitizeActivityHistory(value: unknown): ActivityHistoryRecord[] {
     if (typeof candidate.id !== "string" || typeof candidate.activityId !== "string" || typeof candidate.activityName !== "string" || !occurredAt) return [];
     return [{
       id: candidate.id.slice(0, 160),
+      ...(typeof candidate.pointCharacterId === "string" && candidate.pointCharacterId ? { pointCharacterId: candidate.pointCharacterId } : {}),
       activityId: candidate.activityId.slice(0, 100),
       activityName: candidate.activityName.slice(0, 120),
       visionId: typeof candidate.visionId === "string" ? candidate.visionId.slice(0, 100) : undefined,
@@ -137,6 +138,7 @@ function sanitizeDeletedIds(value: unknown): string[] {
 export function activityRecordFromAction(action: PointAction): ActivityHistoryRecord {
   return {
     id: action.id,
+    ...(action.pointCharacterId ? { pointCharacterId: action.pointCharacterId } : {}),
     activityId: action.activityId,
     activityName: action.activityName,
     visionId: action.visionId,
@@ -215,6 +217,7 @@ function sanitizePointRounds(value: unknown): PointRoundRecord[] {
       visionId: typeof candidate.visionId === "string" ? candidate.visionId : undefined,
       visionName: typeof candidate.visionName === "string" ? candidate.visionName.slice(0, 80) : undefined,
       trackingMode: candidate.trackingMode,
+      ...(typeof candidate.pointCharacterId === "string" && candidate.pointCharacterId ? { pointCharacterId: candidate.pointCharacterId } : {}),
       characterId: typeof candidate.characterId === "string" ? candidate.characterId : undefined,
       characterName: typeof candidate.characterName === "string" ? candidate.characterName.slice(0, 40) : undefined,
       teamSessionId: typeof candidate.teamSessionId === "string" ? candidate.teamSessionId : undefined,
@@ -302,14 +305,30 @@ function normalizeAccountProgress(state: PersistedState): PersistedState {
   const resolveIds = (ids: string[]) => [...new Set(ids.map(resolveId))];
   const trackingIds = new Set(state.accounts.map((account) => accountTrackingId(account.id)));
   const teamMemberIds = resolveIds(state.teamMemberIds).filter((id) => trackingIds.has(id));
-  if (!aliases.size) return { ...state, teamMemberIds, actions: removeBoxCompletedActions(state.actions, state.boxes) };
+  // Keep the existing account tracking key for compatibility with older backups and peers.
+  // Fold sibling module collections into the account, using the existing correction/merge rules.
+  const modCollections = new Map<string, ShinyModRecord>();
+  for (const record of state.shinyMods) {
+    const owner = modRecordCharacterId(record);
+    const accountKey = resolveId(owner);
+    const id = owner !== accountKey && record.catalogId ? catalogModRecordId(accountKey, record.catalogId) : record.id;
+    const normalized = owner === accountKey ? record : { ...record, id, characterId: accountKey };
+    const previous = modCollections.get(id);
+    modCollections.set(id, previous ? mergeModProgress(previous, normalized) : normalized);
+  }
+  const shinyMods = [...modCollections.values()];
 
   const boxes = state.boxes.map((box) => box.characterId && aliases.has(box.characterId)
     ? { ...box, characterId: resolveId(box.characterId) }
     : box);
-  const actions = state.actions.map((action) => action.characterIds?.some((id) => aliases.has(id))
-    ? { ...action, characterIds: resolveIds(action.characterIds) }
-    : action);
+  const actions = state.actions.map((action) => {
+    if (!action.characterIds?.some((id) => aliases.has(id))) return action;
+    const original = action.characterIds.length === 1 ? action.characterIds[0] : undefined;
+    return { ...action, characterIds: resolveIds(action.characterIds),
+      ...(action.pointCharacterId || (original && action.trackingMode !== "team") ? { pointCharacterId: action.pointCharacterId ?? original } : {}) };
+  });
+  const owners = new Map(actions.flatMap((action) => action.pointCharacterId ? [[action.id, action.pointCharacterId] as const] : []));
+  const activityHistory = state.activityHistory.map((record) => !record.pointCharacterId && owners.has(record.id) ? { ...record, pointCharacterId: owners.get(record.id) } : record);
   const pointRounds = state.pointRounds.map((round) => ({
     ...round,
     characterId: round.characterId ? resolveId(round.characterId) : undefined,
@@ -320,7 +339,7 @@ function normalizeAccountProgress(state: PersistedState): PersistedState {
     const trackingKey = key.startsWith("solo:") ? `solo:${resolveId(key.slice("solo:".length))}` : key;
     if (!pointRoundBoundaries[trackingKey] || time > pointRoundBoundaries[trackingKey]) pointRoundBoundaries[trackingKey] = time;
   }
-  return { ...state, teamMemberIds, boxes, actions: removeBoxCompletedActions(actions, boxes), pointRounds, pointRoundBoundaries };
+  return { ...state, trackingMode: "solo", teamMemberIds, boxes, actions: removeBoxCompletedActions(actions, boxes), pointRounds, pointRoundBoundaries, shinyMods, activityHistory };
 }
 
 export function initialState(): PersistedState {
