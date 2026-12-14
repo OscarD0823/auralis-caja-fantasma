@@ -226,8 +226,9 @@ const renderedA = renderAccountCollection(demoCharacters[0]);
 const renderedB = renderAccountCollection(demoCharacters[1]);
 const renderedOther = renderAccountCollection(demoCharacters[2]);
 assert.equal(renderedA, renderedB, "Switching characters in the same account must render the identical collection.");
-assert(renderedA.includes('mod-variant-card is-shiny') && renderedA.includes('Intentos fallidos</span><strong>4</strong>'));
-assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.includes('Nv. 8'));
+assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must render as Shiny');
+assert.match(renderedA.replace(/<!--.*?-->/g, ''), /Intentos fallidos<\/span><strong>4<\/strong>/, 'Shared module must render four attempts');
+assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.replace(/<!--.*?-->/g, '').includes('Nv. 8'));
 
 assert(app.includes("<StartupOpeningVideo previewAtMs={previewMs}") && app.includes("<CounterChestArt value={activeAccountPoints} target={target}") && !app.includes("PHANTOM_CRATE_IMAGE") && !app.includes("<CrateOpeningArt"));
 assert(app.includes('(creatorAccess === "granted" || ownerEntryRequested) && <article className="owner-panel panel">'), "Visitors must not see the owner login panel by default.");
