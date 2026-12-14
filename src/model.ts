@@ -83,12 +83,15 @@ export type PointAction = {
   points: number;
   occurredAt: string;
   characterIds?: string[];
+  /** Character who earned the points; characterIds remains the shared crate/account ledger. */
+  pointCharacterId?: string;
   trackingMode?: "solo" | "team";
   teamSessionId?: string;
 };
 
 export type ActivityHistoryRecord = {
   id: string;
+  pointCharacterId?: string;
   activityId: string;
   activityName: string;
   visionId?: string;
@@ -125,6 +128,7 @@ export type PointRoundRecord = {
   visionId?: string;
   visionName?: string;
   trackingMode: "solo" | "team";
+  pointCharacterId?: string;
   characterId?: string;
   characterName?: string;
   teamSessionId?: string;
@@ -296,7 +300,7 @@ export function readRewardQuantity(draft?: string): number | null | undefined {
 
 export function createRewardActions(
   activity: Activity,
-  tracking: Pick<PointAction, "characterIds" | "trackingMode" | "teamSessionId">,
+  tracking: Pick<PointAction, "characterIds" | "pointCharacterId" | "trackingMode" | "teamSessionId">,
   { count = 1, vision, phase }: { count?: number; vision?: Vision; phase?: RewardPhase } = {},
 ): PointAction[] {
   const points = activityRewardPoints(activity, phase);
@@ -325,6 +329,13 @@ export function actionBelongsToCharacter(action: PointAction, characterId: strin
 
 export function actionsForCharacter(actions: PointAction[], characterId: string) {
   return actions.filter((action) => actionBelongsToCharacter(action, characterId));
+}
+
+/** The account ledger is shared; a character sees only its own contributions. Legacy account-only rewards belong to the original profile when it still exists. */
+export function actionsForPointCharacter(actions: PointAction[], character: CharacterProfile) {
+  const trackingId = accountTrackingId(character.accountId);
+  return actionsForCharacter(actions, trackingId).filter((action) =>
+    action.pointCharacterId ? action.pointCharacterId === character.id : character.id === trackingId);
 }
 
 export function actionsForTeamSession(actions: PointAction[], teamSessionId: string) {
