@@ -4,7 +4,7 @@ import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncP
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
 import resonanceReference from "../catalog/resonance-mod-variants.json" with { type: "json" };
-import { DEFAULT_CHARACTER_ID, actionsForCharacter, accountIdForTrackingId, type ShinyModRecord } from "../src/model.ts";
+import { DEFAULT_CHARACTER_ID, actionsForCharacter, actionsForPointCharacter, accountIdForTrackingId, detachCharacterFromActions, type ShinyModRecord } from "../src/model.ts";
 
 const old: ShinyModRecord = { id: "old", catalogId: "new-shiny-19505234-2410234", modName: "Hora punta", groupName: "Zapatos", variant: "Estrella Descendente", attempts: 31, isShiny: false, createdAt: "2026-10-01T10:00:00.000Z" };
 const t1 = "2026-11-17T14:00:00.000Z", t2 = "2026-11-17T14:01:00.000Z", t3 = "2026-11-17T14:02:00.000Z";
@@ -168,6 +168,43 @@ for (const restored of [importState(JSON.stringify(replacedPrimary)), recoverPer
   assert.equal(restored.characters.some((character) => character.id === DEFAULT_CHARACTER_ID), false);
   assert.equal(actionsForCharacter(restored.actions, DEFAULT_CHARACTER_ID).reduce((points, action) => points + action.points, 0), 12);
 }
+
+// Characters earn points independently; the existing account ledger still counts every contribution once.
+const sharedAccount = grouped.accounts[0];
+const primary = grouped.characters.find((item) => item.id === DEFAULT_CHARACTER_ID)!;
+const separateRewards = [
+  { ...legacyRewards[0], id: "character-a-points", characterIds: [DEFAULT_CHARACTER_ID], pointCharacterId: primary.id, points: 10 },
+  { ...legacyRewards[0], id: "character-b-points", characterIds: [DEFAULT_CHARACTER_ID], pointCharacterId: otherCharacter.id, points: 7 },
+  { ...legacyRewards[1], id: "separate-account-points", pointCharacterId: alternate.id, points: 4 },
+];
+const sharedCollectionId = catalogModRecordId(DEFAULT_CHARACTER_ID, sameVariant);
+const sharedBackup = importState(JSON.stringify({
+  ...grouped, actions: separateRewards, activeCharacterId: otherCharacter.id, boxes: [],
+  activityHistory: separateRewards.map((action) => ({ ...action, count: 1 })),
+  shinyMods: [
+    { ...record, id: sharedCollectionId, catalogId: sameVariant, characterId: primary.id },
+    { ...alternateRecord, id: catalogModRecordId(otherCharacter.id, sameVariant), characterId: otherCharacter.id },
+    { ...alternateRecord, characterId: alternate.id },
+  ],
+}));
+for (const restored of [sharedBackup, importState(JSON.stringify(sharedBackup)), mergePersonalSyncPayload(initialState(), personalSyncPayload(sharedBackup))]) {
+  assert.equal(actionsForPointCharacter(restored.actions, primary).reduce((sum, action) => sum + action.points, 0), 10);
+  assert.equal(actionsForPointCharacter(restored.actions, otherCharacter).reduce((sum, action) => sum + action.points, 0), 7);
+  assert.equal(actionsForCharacter(restored.actions, DEFAULT_CHARACTER_ID).reduce((sum, action) => sum + action.points, 0), 17);
+  assert.equal(actionsForCharacter(restored.actions, alternate.id).reduce((sum, action) => sum + action.points, 0), 4);
+  assert.equal(restored.activityHistory.find((entry) => entry.id === "character-b-points")?.pointCharacterId, otherCharacter.id);
+  assert.equal(restored.shinyMods.filter((item) => item.characterId === DEFAULT_CHARACTER_ID).length, 1);
+  assert.equal(restored.shinyMods.find((item) => item.id === sharedCollectionId)?.isShiny, true);
+  assert.equal(restored.shinyMods.filter((item) => item.characterId === alternate.id).length, 1);
+}
+const afterSharedBox = detachCharacterFromActions(sharedBackup.actions, DEFAULT_CHARACTER_ID);
+assert.equal(actionsForPointCharacter(afterSharedBox, primary).length, 0);
+assert.equal(actionsForPointCharacter(afterSharedBox, otherCharacter).length, 0);
+assert.equal(actionsForCharacter(afterSharedBox, alternate.id).length, 1);
+const afterPersonalCorrection = detachCharacterFromActions(sharedBackup.actions, DEFAULT_CHARACTER_ID, new Set(["character-b-points"]));
+assert.equal(actionsForPointCharacter(afterPersonalCorrection, primary).length, 1);
+assert.equal(actionsForPointCharacter(afterPersonalCorrection, otherCharacter).length, 0);
+assert.equal(sharedAccount.id, otherCharacter.accountId);
 
 const twelveCharacters = [...state.characters, ...Array.from({ length: 11 }, (_, index) => ({ id: `character-${index + 1}`, name: `Alterno ${index + 1}`, createdAt: t1 }))];
 const fullCollection = twelveCharacters.flatMap((character) => SHINY_MOD_CATALOG.map((item) => ({
