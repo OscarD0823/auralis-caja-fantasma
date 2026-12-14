@@ -119,7 +119,7 @@ import AppTutorial from "./AppTutorial";
 import ModCollection from "./ModCollection";
 import CharacterSelector from "./CharacterSelector";
 import PointerMark from "./PointerMark";
-import { modRecordCharacterId, updateCharacterMods } from "./modProgress";
+import { modsForAccount, updateAccountMods } from "./modProgress";
 import { loadWebPersonalBackup, readWebStorageStatus, requestPersistentWebStorage, saveWebPersonalBackup, type WebStorageStatus } from "./webStorage";
 import { usePwaInstall } from "./usePwaInstall";
 import StartupOpeningVideo from "./StartupOpeningVideo";
@@ -1010,7 +1010,7 @@ export default function App() {
   const activeAccount = accountsById.get(activeCharacter.accountId)!;
   const trackingId = accountTrackingId(activeAccount.id);
   const accountCharacters = useMemo(() => state.characters.filter((character) => character.accountId === activeCharacter.accountId), [state.characters, activeCharacter.accountId]);
-  const activeAccountMods = useMemo(() => state.shinyMods.filter((record) => modRecordCharacterId(record) === trackingId), [trackingId, state.shinyMods]);
+  const activeAccountMods = useMemo(() => modsForAccount(state.shinyMods, activeAccount.id), [activeAccount.id, state.shinyMods]);
   const activeAccountActions = useMemo(() => actionsForCharacter(state.actions, trackingId), [state.actions, trackingId]);
   const currentActions = useMemo(() => actionsForPointCharacter(state.actions, activeCharacter), [state.actions, activeCharacter]);
   const currentPoints = useMemo(() => currentActions.reduce((sum, action) => sum + action.points, 0), [currentActions]);
@@ -1085,9 +1085,9 @@ export default function App() {
   };
   const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
     commitState(current => current.accounts.some((account) => account.id === activeAccount.id)
-      ? { ...current, shinyMods: updateCharacterMods(current.shinyMods, trackingId, update) }
+      ? { ...current, shinyMods: updateAccountMods(current.shinyMods, activeAccount.id, update) }
       : current);
-  }, [activeAccount.id, trackingId, commitState]);
+  }, [activeAccount.id, commitState]);
 
   const browserOverlay = useBrowserOverlay(state, language, IS_WEB);
   const windowsInstaller = useWindowsInstaller(IS_WEB);
@@ -1909,7 +1909,6 @@ export default function App() {
       accounts: [...current.accounts, account],
       characters: [...current.characters, character],
       activeCharacterId: character.id,
-      teamMemberIds: [...current.teamMemberIds, character.id],
     }));
     setNewAccountName("");
     setNewCharacterName("");
@@ -2501,7 +2500,7 @@ export default function App() {
           </section>
         )}
 
-        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeAccountMods} profilePicker={accountPicker} characterId={trackingId} language={language} onChange={updateModRecords} /> : (
+        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeAccountMods} profilePicker={accountPicker} accountKey={trackingId} language={language} onChange={updateModRecords} /> : (
           <section className="page shiny-page"><div className="empty-card shiny-catalog-loading"><RefreshCw size={28} /><strong>{shinyCatalogError || tx("Cargando la colección de módulos…", "Loading the mod collection…")}</strong>{shinyCatalogError && <button type="button" className="secondary compact" onClick={() => { setShinyCatalogError(""); setShinyCatalogAttempt(current => current + 1); }}>{tx("Reintentar", "Retry")}</button>}</div></section>
         ))}
 
