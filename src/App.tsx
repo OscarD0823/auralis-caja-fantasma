@@ -224,6 +224,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.37.1", date: "13 de diciembre de 2026", title: "Puntos por personaje y módulos por cuenta", items: ["Cada personaje acumula sus propios puntos y rondas; el progreso de Caja se comparte dentro de la cuenta.", "Los módulos, niveles, intentos y Brillantes se comparten por cuenta. Se elimina el modo Equipo."] },
   { version: "1.37.0", date: "13 de diciembre de 2026", title: "Cuentas con hasta 10 personajes", items: ["Cada perfil anterior pasa a ser una cuenta y conserva sus puntos, cajas y rondas.", "Los personajes de una cuenta comparten el progreso de Caja. Cada personaje tiene su propia colección de módulos."] },
   { version: "1.36.2", date: "13 de diciembre de 2026", title: "Cantidades al salir del campo y corrección a cero", items: ["Escribe cuántas recompensas reclamaste y sal del campo para sumarlas. Para jefes con fases, pulsa la fase alcanzada.", "Escribe 0 y sal del campo para poner en cero esa actividad de la ronda actual."] },
   { version: "1.36.1", date: "13 de diciembre de 2026", title: "Sumar cantidades en el contador de cada actividad", items: ["Escribe la cantidad en el campo entre − y + y pulsa el botón de suma de la actividad.", "Los puntos se añaden al intento actual. Si ya tenías 5 silos y sumas 100, el total será 105."] },
