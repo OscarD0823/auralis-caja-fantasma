@@ -222,11 +222,13 @@ const renderAccountCollection = character => renderToStaticMarkup(createElement(
   catalog: demoCatalog, records: readAccountMods(demoMods, character.accountId), accountKey: character.accountId.slice("account:".length), language: "es", onChange() {},
   profilePicker: createElement(ProfileSelector, { ...profiles, accounts: demoAccounts, accountId: character.accountId, characters: demoCharacters.filter(item => item.accountId === character.accountId), characterId: character.id, accountOnly: true }),
 }));
+assert.deepEqual(readAccountMods(demoMods, demoCharacters[0].accountId), [demoMods[0]], "Account A must supply its shared record.");
+assert.deepEqual(readAccountMods(demoMods, demoCharacters[1].accountId), [demoMods[0]], "Sibling must supply the same shared record.");
 const renderedA = renderAccountCollection(demoCharacters[0]);
 const renderedB = renderAccountCollection(demoCharacters[1]);
 const renderedOther = renderAccountCollection(demoCharacters[2]);
 assert.equal(renderedA, renderedB, "Switching characters in the same account must render the identical collection.");
-assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must render as Shiny');
+assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must render as Shiny: ' + renderedA.slice(-14000));
 assert.match(renderedA.replace(/<!--.*?-->/g, ''), /Intentos fallidos<\/span><strong>4<\/strong>/, 'Shared module must render four attempts');
 assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.replace(/<!--.*?-->/g, '').includes('Nv. 8'));
 
