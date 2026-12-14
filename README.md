@@ -16,7 +16,7 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.37.0 · Hasta 10 personajes por cuenta.** Los perfiles anteriores son cuentas. Elige la cuenta y el personaje en Caja y Módulos para ver su progreso. [Qué cambió](docs/versiones/NOTAS-VERSION-1.37.0.md) · [Historial de versiones](docs/versiones/).
+**1.37.0 · Hasta 10 personajes por cuenta.** Cada perfil anterior conserva su intento de Caja como una cuenta independiente. Los personajes de una cuenta comparten Caja y tienen colecciones de módulos separadas. [Qué cambió](docs/versiones/NOTAS-VERSION-1.37.0.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 

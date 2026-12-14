@@ -1,6 +1,6 @@
 import defaultCatalog from "../catalog/visions.json" with { type: "json" };
 import type { AccountProfile, ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
-import { DEFAULT_ACCOUNT_NAME, DEFAULT_CHARACTER_ID, DEFAULT_CHARACTER_NAME, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, detachCharacterFromActions, legacyAccountId, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
+import { DEFAULT_ACCOUNT_NAME, DEFAULT_CHARACTER_ID, DEFAULT_CHARACTER_NAME, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, accountTrackingId, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, accountIdForTrackingId, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
 import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
 
@@ -43,7 +43,7 @@ export function hasCustomProfiles(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const { accounts, characters, deletedCharacterIds } = value as Partial<PersistedState>;
   return (Array.isArray(deletedCharacterIds) && deletedCharacterIds.length > 0)
-    || (Array.isArray(accounts) && accounts.some((account) => account && (account.id !== legacyAccountId(DEFAULT_CHARACTER_ID) || account.name !== DEFAULT_ACCOUNT_NAME || account.nameUpdatedAt)))
+    || (Array.isArray(accounts) && accounts.some((account) => account && (account.id !== accountIdForTrackingId(DEFAULT_CHARACTER_ID) || account.name !== DEFAULT_ACCOUNT_NAME || account.nameUpdatedAt)))
     || (Array.isArray(characters) && characters.some((character) => character && (character.id !== DEFAULT_CHARACTER_ID || character.name !== DEFAULT_CHARACTER_NAME || character.nameUpdatedAt)));
 }
 
@@ -243,13 +243,25 @@ function sanitizePointRoundBoundaries(value: unknown) {
   }));
 }
 
+function keepAccountCharacters(characters: CharacterProfile[], deleted: ReadonlySet<string>) {
+  const occupied = new Set(characters.filter((character) => !deleted.has(character.id)).map((character) => character.accountId));
+  const fallbackByAccount = new Map<string, string>();
+  for (const character of characters) {
+    if (occupied.has(character.accountId)) continue;
+    // Concurrent deletions can remove different characters from the same account.
+    const fallback = fallbackByAccount.get(character.accountId);
+    if (!fallback || character.id < fallback) fallbackByAccount.set(character.accountId, character.id);
+  }
+  return characters.filter((character) => !deleted.has(character.id) || character.id === fallbackByAccount.get(character.accountId));
+}
+
 function characterState(parsed: Partial<PersistedState>, fallback: PersistedState) {
   const storedAccounts = new Map(sanitizeProfiles(parsed.accounts).map((account) => [account.id, account]));
   const migratedAccounts = new Map<string, AccountProfile>();
   const deletedIds = new Set(sanitizeDeletedIds(parsed.deletedCharacterIds));
-  const storedCharacters = sanitizeProfiles(parsed.characters).filter((character) => !deletedIds.has(character.id));
-  const characters = storedCharacters.length ? storedCharacters.map((character): CharacterProfile => {
-    const accountId = character.accountId ?? legacyAccountId(character.id);
+  const storedCharacters = sanitizeProfiles(parsed.characters);
+  const migratedCharacters = storedCharacters.map((character): CharacterProfile => {
+    const accountId = character.accountId ?? accountIdForTrackingId(character.id);
     if (!storedAccounts.has(accountId) && !migratedAccounts.has(accountId)) {
       migratedAccounts.set(accountId, {
         id: accountId,
@@ -258,7 +270,8 @@ function characterState(parsed: Partial<PersistedState>, fallback: PersistedStat
       });
     }
     return { ...character, accountId, name: character.accountId ? character.name : DEFAULT_CHARACTER_NAME };
-  }) : fallback.characters;
+  });
+  const characters = storedCharacters.length ? keepAccountCharacters(migratedCharacters, deletedIds) : fallback.characters;
   const activeAccountIds = new Set(characters.map((character) => character.accountId));
   const accounts = storedCharacters.length
     ? [...storedAccounts.values(), ...migratedAccounts.values()].filter((account) => activeAccountIds.has(account.id))
@@ -266,8 +279,8 @@ function characterState(parsed: Partial<PersistedState>, fallback: PersistedStat
   const characterIds = new Set(characters.map((character) => character.id));
   const activeCharacterId = typeof parsed.activeCharacterId === "string" && characterIds.has(parsed.activeCharacterId) ? parsed.activeCharacterId : characters[0].id;
   const teamMemberIds = Array.isArray(parsed.teamMemberIds)
-    ? [...new Set(parsed.teamMemberIds.filter((id): id is string => typeof id === "string" && characterIds.has(id)))]
-    : characters.map((character) => character.id);
+    ? parsed.teamMemberIds.filter((id): id is string => typeof id === "string")
+    : accounts.map((account) => accountTrackingId(account.id));
   return {
     accounts,
     characters,
@@ -277,6 +290,37 @@ function characterState(parsed: Partial<PersistedState>, fallback: PersistedStat
     trackingMode: "solo" as const,
     activeTeamSessionId: typeof parsed.activeTeamSessionId === "string" && parsed.activeTeamSessionId ? parsed.activeTeamSessionId : `team-${Date.now().toString(36)}`,
   };
+}
+
+function normalizeAccountProgress(state: PersistedState): PersistedState {
+  // Older peers may record points against a character in a shared account.
+  const aliases = new Map(state.characters.flatMap((character) => {
+    const trackingId = accountTrackingId(character.accountId);
+    return trackingId === character.id ? [] : [[character.id, trackingId] as const];
+  }));
+  const resolveId = (id: string) => aliases.get(id) ?? id;
+  const resolveIds = (ids: string[]) => [...new Set(ids.map(resolveId))];
+  const trackingIds = new Set(state.accounts.map((account) => accountTrackingId(account.id)));
+  const teamMemberIds = resolveIds(state.teamMemberIds).filter((id) => trackingIds.has(id));
+  if (!aliases.size) return { ...state, teamMemberIds, actions: removeBoxCompletedActions(state.actions, state.boxes) };
+
+  const boxes = state.boxes.map((box) => box.characterId && aliases.has(box.characterId)
+    ? { ...box, characterId: resolveId(box.characterId) }
+    : box);
+  const actions = state.actions.map((action) => action.characterIds?.some((id) => aliases.has(id))
+    ? { ...action, characterIds: resolveIds(action.characterIds) }
+    : action);
+  const pointRounds = state.pointRounds.map((round) => ({
+    ...round,
+    characterId: round.characterId ? resolveId(round.characterId) : undefined,
+    characterIds: round.characterIds ? resolveIds(round.characterIds) : undefined,
+  }));
+  const pointRoundBoundaries: Record<string, string> = {};
+  for (const [key, time] of Object.entries(state.pointRoundBoundaries)) {
+    const trackingKey = key.startsWith("solo:") ? `solo:${resolveId(key.slice("solo:".length))}` : key;
+    if (!pointRoundBoundaries[trackingKey] || time > pointRoundBoundaries[trackingKey]) pointRoundBoundaries[trackingKey] = time;
+  }
+  return { ...state, teamMemberIds, boxes, actions: removeBoxCompletedActions(actions, boxes), pointRounds, pointRoundBoundaries };
 }
 
 export function initialState(): PersistedState {
@@ -390,15 +434,14 @@ export function loadState(): PersistedState {
     const characters = characterState(parsed, fresh);
     const deletedActionIds = mustClearPreviousRecords ? [] : sanitizeDeletedIds(parsed.deletedActionIds);
     const deletedActionIdSet = new Set(deletedActionIds);
-    const validActions = (mustClearPreviousRecords ? [] : Array.isArray(parsed.actions) ? parsed.actions : [])
+    const actions = (mustClearPreviousRecords ? [] : Array.isArray(parsed.actions) ? parsed.actions : [])
       .filter((action) => !deletedActionIdSet.has(action.id));
-    const actions = characters.deletedCharacterIds.reduce((records, id) => detachCharacterFromActions(records, id), validActions);
     const boxes = mustClearBoxHistory ? [] : Array.isArray(parsed.boxes) ? parsed.boxes : [];
     const loadedState: PersistedState = {
       ...fresh,
       ...parsed,
       catalog: parsed.catalog,
-      actions: removeBoxCompletedActions(actions, boxes),
+      actions,
       deletedActionIds,
       activityHistory: (mustClearPreviousRecords ? [] : Array.isArray(parsed.activityHistory) ? sanitizeActivityHistory(parsed.activityHistory) : legacyActivityHistory(actions, boxes, catalog))
         .filter((record) => !deletedActionIdSet.has(record.id)),
@@ -412,7 +455,7 @@ export function loadState(): PersistedState {
       ...characters,
       settings,
     };
-    return applyRemoteCatalog(loadedState, catalog);
+    return applyRemoteCatalog(normalizeAccountProgress(loadedState), catalog);
   } catch {
     return initialState();
   }
@@ -485,11 +528,11 @@ export function importState(text: string): PersistedState {
   const catalog = parsed.catalog as Catalog;
   const deletedActionIds = sanitizeDeletedIds(parsed.deletedActionIds);
   const deletedActionIdSet = new Set(deletedActionIds);
-  const validActions = parsed.actions.filter((action) => !deletedActionIdSet.has(action.id));
-  return {
+  const actions = parsed.actions.filter((action) => !deletedActionIdSet.has(action.id));
+  return normalizeAccountProgress({
     ...fresh,
     ...parsed,
-    actions: removeBoxCompletedActions(characters.deletedCharacterIds.reduce((records, id) => detachCharacterFromActions(records, id), validActions), parsed.boxes),
+    actions,
     deletedActionIds,
     activityHistory: (Array.isArray(parsed.activityHistory) ? sanitizeActivityHistory(parsed.activityHistory) : legacyActivityHistory(parsed.actions, parsed.boxes, catalog))
       .filter((record) => !deletedActionIdSet.has(record.id)),
@@ -526,7 +569,7 @@ export function importState(text: string): PersistedState {
       transitionDelayMilliseconds: resolveTransitionDelayMilliseconds(parsed.settings, fresh.settings.transitionDelayMilliseconds),
       dataResetVersion: CURRENT_DATA_RESET_VERSION,
     },
-  };
+  });
 }
 
 type PersonalState = Pick<PersistedState,
@@ -592,7 +635,7 @@ export function applyPersonalSyncPayload(current: PersistedState, value: unknown
     if (!known) return received;
     // Older devices may send the same ID without its account. Keep the current grouping.
     const account = accounts.get(known.accountId);
-    if (known.id === DEFAULT_CHARACTER_ID && account?.id === legacyAccountId(known.id) && received.name !== DEFAULT_CHARACTER_NAME) {
+    if (known.id === DEFAULT_CHARACTER_ID && account?.id === accountIdForTrackingId(known.id) && received.name !== DEFAULT_CHARACTER_NAME) {
       accounts.set(account.id, mergeAccountNames(account, { ...account, name: received.name, nameUpdatedAt: undefined }));
     }
     return known;
@@ -619,7 +662,7 @@ function profileNameIsNewer(existing: AccountProfile, candidate: AccountProfile)
 }
 
 function mergeAccountNames(existing: AccountProfile, candidate: AccountProfile) {
-  if (!existing.nameUpdatedAt && !candidate.nameUpdatedAt && existing.id === legacyAccountId(DEFAULT_CHARACTER_ID)) {
+  if (!existing.nameUpdatedAt && !candidate.nameUpdatedAt && existing.id === accountIdForTrackingId(DEFAULT_CHARACTER_ID)) {
     return existing.name === DEFAULT_ACCOUNT_NAME ? candidate : existing;
   }
   return profileNameIsNewer(existing, candidate) ? candidate : existing;
@@ -628,7 +671,7 @@ function mergeAccountNames(existing: AccountProfile, candidate: AccountProfile) 
 function mergeCharacterProfiles(existing: CharacterProfile, candidate: CharacterProfile) {
   if (existing.accountId !== candidate.accountId) {
     // A device that never received the grouping may have migrated this ID on its own.
-    return existing.accountId === legacyAccountId(existing.id) ? candidate : existing;
+    return existing.accountId === accountIdForTrackingId(existing.id) ? candidate : existing;
   }
   return profileNameIsNewer(existing, candidate) ? candidate : existing;
 }
@@ -695,24 +738,17 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
   });
   const deletedCharacters = new Set(sanitizeDeletedIds([...currentPayload.deletedCharacterIds, ...incomingPayload.deletedCharacterIds]));
   const mergedCharacters = mergeRecordsById(currentPayload.characters, incomingPayload.characters, mergeCharacterProfiles);
-  const characters = mergedCharacters.filter((character) => !deletedCharacters.has(character.id));
-  if (characters.length === 0) {
-    // Concurrent deletions can leave both devices with a different last profile.
-    const survivor = mergedCharacters.reduce((first, character) => first.id < character.id ? first : character);
-    deletedCharacters.delete(survivor.id);
-    characters.push(survivor);
-  }
+  const characters = keepAccountCharacters(mergedCharacters, deletedCharacters);
   const activeCharacterIds = new Set(characters.map((character) => character.id));
   const activeCharacterId = useIncomingContext ? incomingPayload.activeCharacterId : currentPayload.activeCharacterId;
-  const validActions = candidateActions.filter((action) => !deletedActionIdSet.has(action.id));
-  const actions = removeBoxCompletedActions([...deletedCharacters].reduce((records, id) => detachCharacterFromActions(records, id), validActions), boxes);
+  const actions = candidateActions.filter((action) => !deletedActionIdSet.has(action.id));
   const boundaries = { ...currentPayload.pointRoundBoundaries };
   for (const [key, candidate] of Object.entries(incomingPayload.pointRoundBoundaries)) {
     if (!boundaries[key] || candidate > boundaries[key]) boundaries[key] = candidate;
   }
   const shinyMods = mergeRecordsById(currentPayload.shinyMods, incomingPayload.shinyMods, mergeModProgress);
   const accountIds = new Set(characters.map((character) => character.accountId));
-  return {
+  return normalizeAccountProgress({
     ...current,
     actions,
     deletedActionIds,
@@ -727,12 +763,12 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
     shinyMods,
     accounts: mergeRecordsById(currentPayload.accounts, incomingPayload.accounts, mergeAccountNames).filter((account) => accountIds.has(account.id)),
     characters,
-    deletedCharacterIds: [...deletedCharacters],
+    deletedCharacterIds: [...deletedCharacters].filter((id) => !activeCharacterIds.has(id)),
     activeCharacterId: activeCharacterIds.has(activeCharacterId) ? activeCharacterId : characters[0].id,
     trackingMode: useIncomingContext ? incomingPayload.trackingMode : currentPayload.trackingMode,
-    teamMemberIds: [...new Set([...currentPayload.teamMemberIds, ...incomingPayload.teamMemberIds])].filter((id) => activeCharacterIds.has(id)),
+    teamMemberIds: [...new Set([...currentPayload.teamMemberIds, ...incomingPayload.teamMemberIds])],
     activeTeamSessionId: useIncomingContext ? incomingPayload.activeTeamSessionId : currentPayload.activeTeamSessionId,
-  };
+  });
 }
 
 export function loadPersonalSyncUpdatedAt() {

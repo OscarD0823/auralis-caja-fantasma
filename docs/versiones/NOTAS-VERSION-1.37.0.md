@@ -2,10 +2,10 @@
 
 13 de diciembre de 2026 · Windows, Android y web.
 
-Cada perfil anterior aparece como una cuenta. Sus puntos, cajas, rondas y módulos quedan en **Personaje principal**, que puedes renombrar en **Cuentas**.
+Cada perfil anterior aparece como una cuenta con sus propios puntos, cajas y rondas. Los módulos registrados quedan en **Personaje principal**, que puedes renombrar en **Cuentas**.
 
-En **Cuentas**, añade hasta diez personajes por cuenta. Elige **Cuenta** y **Personaje** en **Caja** o **Módulos**. Ambas pantallas muestran el progreso del personaje elegido.
+En **Cuentas**, añade hasta diez personajes por cuenta. En **Caja**, los personajes de la misma cuenta comparten puntos, rondas e historial. En **Módulos**, el nivel y los Brillantes se guardan por personaje.
 
-El modo **Equipo** muestra la cuenta junto al nombre de cada integrante para distinguir a los personajes con el mismo nombre.
+En **Equipo**, cada recompensa se suma una vez a cada cuenta seleccionada.
 
 [Guía de actualización para versiones anteriores a 1.25.0](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)

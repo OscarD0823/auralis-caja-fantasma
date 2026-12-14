@@ -5,7 +5,7 @@ import { BASELINE_BOX_POINTS, DEFAULT_CHARACTER_ID, VISION_CYCLE_WAIT_STARTED_AT
 import { overlayDesignSize, whaleCounterLayoutWithinWindow, whaleCounterScaleWithinWindow, whaleScaleWithinWindow } from "../src/overlayGeometry.ts";
 import { completeLocalSyncAddress, isValidLocalSyncAddress, joinLocalSyncAddress, localSyncTargetAddressSpace, splitLocalSyncAddress } from "../src/localSyncAddress.ts";
 import { SHINY_MOD_CATALOG, SHINY_MOD_CATALOG_META, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, normalizeModSearch } from "../src/shinyModsCatalog.ts";
-import { initialState, mergePersonalSyncPayload, personalDurableHistoryCount, personalSyncPayload, recoverPersonalBackup } from "../src/storage.ts";
+import { importState, initialState, mergePersonalSyncPayload, personalDurableHistoryCount, personalSyncPayload, recoverPersonalBackup } from "../src/storage.ts";
 
 const publicationNow = Date.parse("2026-11-15T12:00:00Z");
 
@@ -375,7 +375,7 @@ for (const [left, right] of [[currentAttempt, divergentPeer], [divergentPeer, cu
   assert.deepEqual(mergePersonalSyncPayload(merged, personalSyncPayload(divergentPeer), true), merged, "Repeated live exchanges must be idempotent.");
 }
 const sharedReward = { ...closedReward, characterIds: [DEFAULT_CHARACTER_ID, "alt"], trackingMode: "team" as const, teamSessionId: "shared" };
-const sharedPeer = { ...currentAttempt, actions: [sharedReward], activityHistory: [{ ...sharedReward, count: 1 }], characters: [...currentAttempt.characters, { id: "alt", name: "Alt", createdAt: sharedReward.occurredAt }] };
+const sharedPeer = importState(JSON.stringify({ ...currentAttempt, actions: [sharedReward], activityHistory: [{ ...sharedReward, count: 1 }], characters: [...currentAttempt.characters, { id: "alt", name: "Alt", createdAt: sharedReward.occurredAt }] }));
 const sharedMerged = mergePersonalSyncPayload(sharedPeer, personalSyncPayload(sharedPeer));
 assert.deepEqual(sharedMerged.actions[0].characterIds, ["alt"], "Closing one character's box must retain another's points.");
 const bothBoxes = { ...sharedPeer, boxes: [closedBox, { ...closedBox, id: "alt-box", characterId: "alt" }] };

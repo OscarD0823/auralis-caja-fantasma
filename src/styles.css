@@ -675,13 +675,10 @@ input { width: 100%; min-height: 34px; margin-top: 5px; padding: 0 10px; border:
 .character-profile-tools > label input, .character-add input, .character-manager-row input { width: 100%; min-width: 0; min-height: 44px; margin: 0; }
 .characters-page .character-add > button.primary { min-height: 44px; }
 .character-manager-list { margin-top: 15px; display: grid; gap: 7px; }
-.character-manager-row { min-height: 62px; padding: 9px 11px; border: 1px solid rgba(128, 172, 178, .11); border-radius: 12px; display: grid; grid-template-columns: 35px minmax(0, 1fr) minmax(85px, auto) 32px; align-items: center; gap: 10px; background: rgba(4, 17, 25, .4); }
+.character-manager-row { min-height: 62px; padding: 9px 11px; border: 1px solid rgba(128, 172, 178, .11); border-radius: 12px; display: grid; grid-template-columns: 35px minmax(0, 1fr) 32px; align-items: center; gap: 10px; background: rgba(4, 17, 25, .4); }
 .character-manager-row[aria-current="true"] { border-color: #539b96; background: #122e36; }
 .character-manager-tracking { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .character-manager-tracking > .tracking-mode-switch { width: fit-content; max-width: 100%; }
-.character-manager-stats strong, .character-manager-stats small { display: block; text-align: right; }
-.character-manager-stats strong { color: #d9e9eb; font-size: 10px; }
-.character-manager-stats small { margin-top: 2px; color: #6f8990; font-size: 8px; }
 .character-delete { grid-column: 5; width: 32px; height: 32px; padding: 0; border: 1px solid rgba(255, 111, 120, .14); border-radius: 9px; display: grid; place-items: center; color: #d77c83; background: rgba(255, 111, 120, .04); cursor: pointer; }
 .owner-panel { margin-top: 15px; padding: 24px; }
 .admin-cycle-console { margin-top: 18px; padding: 16px; border: 1px solid rgba(92, 225, 210, .16); border-radius: 15px; background: linear-gradient(145deg, rgba(8, 29, 39, .86), rgba(4, 17, 25, .74)); }
@@ -1007,8 +1004,6 @@ html.overlay-document, body.overlay-document, body.overlay-document #root { over
   .character-profile-tools { grid-template-columns: minmax(0, 1fr); }
   .character-manager { padding: 12px; }
   .character-manager-row { grid-template-columns: 35px minmax(0, 1fr) 44px; }
-  .character-manager-stats { grid-column: 2 / -1; grid-row: 2; justify-self: end; display: flex; align-items: center; gap: 6px; }
-  .character-manager-stats small { margin-top: 0; }
   .character-delete { grid-column: 3; grid-row: 1; width: 44px; height: 44px; }
   .counter-editor-controls { align-items: stretch; flex-direction: column; }
   .counter-phase-buttons button { flex: 1; }

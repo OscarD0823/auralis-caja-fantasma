@@ -81,6 +81,7 @@ import {
   WEB_APP_URL,
   WINDOWS_DOWNLOAD_URL,
   actionCharacterIds,
+  accountTrackingId,
   activityHistorySummary,
   applyRemoteCatalog,
   applyScheduledVision,
@@ -100,6 +101,7 @@ import {
   formatCompactDuration,
   formatDuration,
   gameDayKey,
+  accountIdForTrackingId,
   overlayVisionName,
   parseManualBaseline,
   pointActionsInRound,
@@ -223,7 +225,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
-  { version: "1.37.0", date: "13 de diciembre de 2026", title: "Cuentas con hasta 10 personajes", items: ["Los perfiles anteriores pasan a Cuentas con sus puntos, cajas y módulos en el personaje principal.", "Elige Cuenta y Personaje en Caja y Módulos. Cada personaje conserva su propio progreso."] },
+  { version: "1.37.0", date: "13 de diciembre de 2026", title: "Cuentas con hasta 10 personajes", items: ["Cada perfil anterior pasa a ser una cuenta y conserva sus puntos, cajas y rondas.", "Los personajes de una cuenta comparten el progreso de Caja. Cada personaje tiene su propia colección de módulos."] },
   { version: "1.36.2", date: "13 de diciembre de 2026", title: "Cantidades al salir del campo y corrección a cero", items: ["Escribe cuántas recompensas reclamaste y sal del campo para sumarlas. Para jefes con fases, pulsa la fase alcanzada.", "Escribe 0 y sal del campo para poner en cero esa actividad de la ronda actual."] },
   { version: "1.36.1", date: "13 de diciembre de 2026", title: "Sumar cantidades en el contador de cada actividad", items: ["Escribe la cantidad en el campo entre − y + y pulsa el botón de suma de la actividad.", "Los puntos se añaden al intento actual. Si ya tenías 5 silos y sumas 100, el total será 105."] },
   { version: "1.36.0", date: "13 de diciembre de 2026", title: "Registrar varias recompensas y contar fallos en Módulos", items: ["En Caja, «Registrar cantidad» muestra cuántos puntos vas a sumar y guarda las recompensas juntas.", "Los módulos muestran «Intentos fallidos», con acciones para registrar un fallo, corregir el conteo o marcar Brillante."] },
@@ -839,13 +841,16 @@ type PointRoundContext = {
 };
 
 function pointRoundContexts(state: PersistedState): PointRoundContext[] {
-  const solo = state.characters.map((character) => ({
-    key: `solo:${character.id}`,
-    trackingMode: "solo" as const,
-    actions: actionsForCharacter(state.actions, character.id),
-    characterId: character.id,
-    characterName: character.name,
-  }));
+  const solo = state.accounts.map((account) => {
+    const trackingId = accountTrackingId(account.id);
+    return {
+      key: `solo:${trackingId}`,
+      trackingMode: "solo" as const,
+      actions: actionsForCharacter(state.actions, trackingId),
+      characterId: trackingId,
+      characterName: account.name,
+    };
+  });
   const teamSessionIds = new Set(state.actions.flatMap((action) => action.trackingMode === "team" && action.teamSessionId ? [action.teamSessionId] : []));
   teamSessionIds.add(state.activeTeamSessionId);
   const teams = [...teamSessionIds].map((teamSessionId) => {
@@ -1012,18 +1017,19 @@ export default function App() {
   const activeCharacter = state.characters.find((character) => character.id === state.activeCharacterId) ?? state.characters[0];
   const accountsById = useMemo(() => new Map(state.accounts.map((account) => [account.id, account])), [state.accounts]);
   const activeAccount = accountsById.get(activeCharacter.accountId)!;
+  const trackingId = accountTrackingId(activeAccount.id);
   const accountCharacters = useMemo(() => state.characters.filter((character) => character.accountId === activeCharacter.accountId), [state.characters, activeCharacter.accountId]);
   const activeCharacterMods = useMemo(() => state.shinyMods.filter((record) => modRecordCharacterId(record) === activeCharacter.id), [activeCharacter.id, state.shinyMods]);
-  const isTeamMode = state.trackingMode === "team" && state.characters.length > 1;
-  const activeCharacterActions = useMemo(() => actionsForCharacter(state.actions, activeCharacter.id), [state.actions, activeCharacter.id]);
+  const isTeamMode = state.trackingMode === "team" && state.accounts.length > 1;
+  const activeAccountActions = useMemo(() => actionsForCharacter(state.actions, trackingId), [state.actions, trackingId]);
   const activeTeamActions = useMemo(() => actionsForTeamSession(state.actions, state.activeTeamSessionId), [state.actions, state.activeTeamSessionId]);
-  const currentActions = isTeamMode ? activeTeamActions : activeCharacterActions;
+  const currentActions = isTeamMode ? activeTeamActions : activeAccountActions;
   const currentPoints = useMemo(() => currentActions.reduce((sum, action) => sum + action.points, 0), [currentActions]);
   const currentClaims = currentActions.length;
-  const currentPointRoundKey = isTeamMode ? `team:${state.activeTeamSessionId}` : `solo:${activeCharacter.id}`;
+  const currentPointRoundKey = isTeamMode ? `team:${state.activeTeamSessionId}` : `solo:${trackingId}`;
   const currentPointRoundActions = useMemo(() => pointActionsInRound(currentActions, state.pointRoundBoundaries[currentPointRoundKey]), [currentActions, currentPointRoundKey, state.pointRoundBoundaries]);
   const currentPointRoundPoints = useMemo(() => currentPointRoundActions.reduce((sum, action) => sum + action.points, 0), [currentPointRoundActions]);
-  const visiblePointRounds = useMemo(() => state.pointRounds.filter((record) => isTeamMode ? record.trackingMode === "team" : record.trackingMode === "solo" && record.characterId === activeCharacter.id), [activeCharacter.id, isTeamMode, state.pointRounds]);
+  const visiblePointRounds = useMemo(() => state.pointRounds.filter((record) => isTeamMode ? record.trackingMode === "team" : record.trackingMode === "solo" && (record.characterId ?? DEFAULT_CHARACTER_ID) === trackingId), [trackingId, isTeamMode, state.pointRounds]);
   const savedPointRoundTotal = useMemo(() => visiblePointRounds.reduce((sum, record) => sum + record.points, 0), [visiblePointRounds]);
   const todayKey = gameDayKey(now);
   const activitySummary = useMemo(() => activityHistorySummary(
@@ -1034,16 +1040,17 @@ export default function App() {
   const breakdown = useMemo(() => buildBreakdown(currentActions.map((record) => ({
     ...record, ...localizedActivityRecord(record, state.catalog, language),
   }))), [currentActions, language, state.catalog]);
-  const activeCharacterBoxes = useMemo(() => state.boxes.filter((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === activeCharacter.id), [state.boxes, activeCharacter.id]);
-  const activeCharacterPoints = useMemo(() => activeCharacterActions.reduce((sum, action) => sum + action.points, 0), [activeCharacterActions]);
-  const stats = useMemo(() => boxStatistics(activeCharacterBoxes, activeCharacterPoints, referencePoints), [activeCharacterBoxes, activeCharacterPoints, referencePoints]);
-  const characterSummaries = useMemo(() => state.characters.map((character) => {
-    const actions = actionsForCharacter(state.actions, character.id);
+  const activeAccountBoxes = useMemo(() => state.boxes.filter((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === trackingId), [state.boxes, trackingId]);
+  const activeAccountPoints = useMemo(() => activeAccountActions.reduce((sum, action) => sum + action.points, 0), [activeAccountActions]);
+  const stats = useMemo(() => boxStatistics(activeAccountBoxes, activeAccountPoints, referencePoints), [activeAccountBoxes, activeAccountPoints, referencePoints]);
+  const accountSummaries = useMemo(() => state.accounts.map((account) => {
+    const id = accountTrackingId(account.id);
+    const actions = actionsForCharacter(state.actions, id);
     const points = actions.reduce((sum, action) => sum + action.points, 0);
-    const boxes = state.boxes.filter((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === character.id);
-    return { character, points, chance: boxStatistics(boxes, points, referencePoints).currentChancePercent };
-  }), [state.characters, state.actions, state.boxes, referencePoints]);
-  const selectedTeamSummaries = characterSummaries.filter((summary) => state.teamMemberIds.includes(summary.character.id));
+    const boxes = state.boxes.filter((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === id);
+    return { account, id, points, chance: boxStatistics(boxes, points, referencePoints).currentChancePercent };
+  }), [state.accounts, state.actions, state.boxes, referencePoints]);
+  const selectedTeamSummaries = accountSummaries.filter((summary) => state.teamMemberIds.includes(summary.id));
   const displayedChance = isTeamMode && selectedTeamSummaries.length > 0
     ? selectedTeamSummaries.reduce((sum, summary) => sum + summary.chance, 0) / selectedTeamSummaries.length
     : stats.currentChancePercent;
@@ -1815,12 +1822,12 @@ export default function App() {
 
   const addActivity = (activity: Activity, vision?: Vision, phase?: RewardPhase, count = 1) => {
     if (isTeamMode && !teamReady) {
-      setToast(tx("Selecciona al menos dos personajes para registrar en Equipo", "Select at least two characters to log team rewards"));
+      setToast(tx("Selecciona al menos dos cuentas para registrar en Equipo", "Select at least two accounts to log team rewards"));
       window.setTimeout(() => setToast(""), 2600);
       return;
     }
     const rewards = createRewardActions(activity, {
-      characterIds: isTeamMode ? [...state.teamMemberIds] : [activeCharacter.id],
+      characterIds: isTeamMode ? [...state.teamMemberIds] : [trackingId],
       trackingMode: isTeamMode ? "team" : "solo",
       teamSessionId: isTeamMode ? state.activeTeamSessionId : undefined,
     }, { count, vision, phase });
@@ -1831,7 +1838,7 @@ export default function App() {
     const points = pointsLabel(rewards[0].points * rewards.length, language);
     const description = count === 1 ? name : `${count} × ${name}`;
     setToast(isTeamMode
-      ? `+${points} ${tx("para", "for")} ${state.teamMemberIds.length} ${tx("personajes", "characters")} · ${description}`
+      ? `+${points} ${tx("para", "for")} ${state.teamMemberIds.length} ${tx("cuentas", "accounts")} · ${description}`
       : `+${points} · ${description}`);
     window.setTimeout(() => setToast(""), 1800);
   };
@@ -1840,7 +1847,7 @@ export default function App() {
     commitState((current) => {
       const actions = isTeamMode
         ? current.actions.filter((action) => !ids.has(action.id))
-        : detachCharacterFromActions(current.actions, activeCharacter.id, ids);
+        : detachCharacterFromActions(current.actions, trackingId, ids);
       const remainingIds = new Set(actions.map((action) => action.id));
       const removed = new Set([...ids].filter((id) => !remainingIds.has(id)));
       const activityHistory = removed.size ? current.activityHistory.filter((record) => !removed.has(record.id)) : current.activityHistory;
@@ -1887,12 +1894,12 @@ export default function App() {
   const markBox = (source: "normal" | "platform-mail" = "normal") => {
     if (source === "platform-mail" && !platformMailAvailable) return;
     if (isTeamMode) {
-      setToast("Cambia a Solitario para indicar a qué personaje le salió la caja");
+      setToast(tx("Cambia a Solitario y elige la cuenta que recibió la caja", "Switch to Solo and select the account that received the crate"));
       window.setTimeout(() => setToast(""), 2800);
       return;
     }
-    if (activeCharacterActions.length === 0) return;
-    const split = source === "platform-mail" ? splitPlatformCarryover(activeCharacterActions) : { completedAttempt: activeCharacterActions, carryOver: [] as PointAction[] };
+    if (activeAccountActions.length === 0) return;
+    const split = source === "platform-mail" ? splitPlatformCarryover(activeAccountActions) : { completedAttempt: activeAccountActions, carryOver: [] as PointAction[] };
     if (split.completedAttempt.length === 0) {
       setToast("Todavía no hay recompensas con una hora de antigüedad para cerrar esta caja");
       window.setTimeout(() => setToast(""), 3200);
@@ -1907,14 +1914,14 @@ export default function App() {
       claims: split.completedAttempt.length,
       source,
       carriedPoints,
-      characterId: activeCharacter.id,
-      characterName: activeCharacter.name,
+      characterId: trackingId,
+      characterName: activeAccount.name,
       actionIds: split.completedAttempt.map((action) => action.id),
       breakdown: buildBreakdown(split.completedAttempt),
     };
     const completedIds = new Set(split.completedAttempt.map((action) => action.id));
-    commitState((current) => ({ ...current, actions: detachCharacterFromActions(current.actions, activeCharacter.id, completedIds), boxes: [record, ...current.boxes] }));
-    setToast(source === "platform-mail" ? `Caja de ${activeCharacter.name} registrada; ${carriedPoints} puntos pasan al nuevo intento` : `Caja de ${activeCharacter.name} registrada con ${recordedPoints} puntos`);
+    commitState((current) => ({ ...current, actions: detachCharacterFromActions(current.actions, trackingId, completedIds), boxes: [record, ...current.boxes] }));
+    setToast(source === "platform-mail" ? `Caja de ${activeAccount.name} registrada. ${carriedPoints} puntos pasan al nuevo intento` : `Caja de ${activeAccount.name} registrada con ${recordedPoints} puntos`);
     window.setTimeout(() => setToast(""), 2400);
   };
 
@@ -1928,20 +1935,20 @@ export default function App() {
       }));
       return;
     }
-    commitState((current) => ({ ...current, actions: detachCharacterFromActions(current.actions, activeCharacter.id) }));
+    commitState((current) => ({ ...current, actions: detachCharacterFromActions(current.actions, trackingId) }));
   };
 
   const setTrackingMode = (mode: "solo" | "team") => {
-    if (mode === "team" && state.characters.length < 2) return;
+    if (mode === "team" && state.accounts.length < 2) return;
     commitState((current) => ({ ...current, trackingMode: mode }));
   };
 
-  const toggleTeamMember = (characterId: string) => {
+  const toggleTeamMember = (memberId: string) => {
     commitState((current) => ({
       ...current,
-      teamMemberIds: current.teamMemberIds.includes(characterId)
-        ? current.teamMemberIds.filter((id) => id !== characterId)
-        : [...current.teamMemberIds, characterId],
+      teamMemberIds: current.teamMemberIds.includes(memberId)
+        ? current.teamMemberIds.filter((id) => id !== memberId)
+        : [...current.teamMemberIds, memberId],
     }));
   };
 
@@ -1960,8 +1967,9 @@ export default function App() {
     const name = newAccountName.trim().slice(0, 40);
     if (!name) return;
     const createdAt = new Date().toISOString();
-    const account: AccountProfile = { id: createId("account"), name, createdAt };
-    const character: CharacterProfile = { id: createId("character"), accountId: account.id, name: DEFAULT_CHARACTER_NAME, createdAt };
+    const characterId = createId("character");
+    const account: AccountProfile = { id: accountIdForTrackingId(characterId), name, createdAt };
+    const character: CharacterProfile = { id: characterId, accountId: account.id, name: DEFAULT_CHARACTER_NAME, createdAt };
     commitState((current) => ({
       ...current,
       accounts: [...current.accounts, account],
@@ -1978,6 +1986,7 @@ export default function App() {
     commitState((current) => current.accounts.some((account) => account.id === accountId && account.name !== name) ? {
       ...current,
       accounts: current.accounts.map((account) => account.id === accountId ? { ...account, name, nameUpdatedAt } : account),
+      boxes: current.boxes.map((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === accountTrackingId(accountId) ? { ...box, characterName: name } : box),
     } : current);
   };
 
@@ -1991,7 +2000,6 @@ export default function App() {
       ...current,
       characters: [...current.characters, character],
       activeCharacterId: character.id,
-      teamMemberIds: [...current.teamMemberIds, character.id],
     } : current);
     setNewCharacterName("");
   };
@@ -2001,29 +2009,22 @@ export default function App() {
     commitState((current) => current.characters.some((character) => character.id === characterId && character.name !== name) ? {
       ...current,
       characters: current.characters.map((character) => character.id === characterId ? { ...character, name, nameUpdatedAt } : character),
-      boxes: current.boxes.map((box) => box.characterId === characterId ? { ...box, characterName: name } : box),
     } : current);
   };
 
   const removeCharacter = (characterId: string) => {
-    const character = state.characters.find((item) => item.id === characterId);
-    if (!character || state.characters.length <= 1) return;
-    const onlyInAccount = accountCharacters.length === 1;
-    const message = tx(`¿Eliminar a ${character.name}? Se quitará su intento actual y se conservará su historial de cajas.`, `Delete ${character.name}? Its current attempt will be removed and its crate history will be kept.`);
-    if (!window.confirm(onlyInAccount ? `${message} ${tx("También se quitará la cuenta vacía.", "The empty account will also be removed.")}` : message)) return;
+    const character = accountCharacters.find((item) => item.id === characterId);
+    if (!character || accountCharacters.length < 2) return;
+    if (!window.confirm(tx(`¿Quitar a ${character.name} de ${activeAccount.name}? Los puntos y el historial de Caja quedarán en la cuenta.`, `Remove ${character.name} from ${activeAccount.name}? Crate points and history will stay with the account.`))) return;
     commitState((current) => {
-      if (current.characters.length <= 1 || !current.characters.some((item) => item.id === characterId)) return current;
       const characters = current.characters.filter((item) => item.id !== characterId);
       const sibling = characters.find((item) => item.accountId === character.accountId);
+      if (!sibling || characters.length === current.characters.length) return current;
       return {
         ...current,
-        accounts: sibling ? current.accounts : current.accounts.filter((account) => account.id !== character.accountId),
         characters,
         deletedCharacterIds: [...current.deletedCharacterIds, characterId],
-        actions: detachCharacterFromActions(current.actions, characterId),
-        activeCharacterId: current.activeCharacterId === characterId ? (sibling ?? characters[0]).id : current.activeCharacterId,
-        teamMemberIds: current.teamMemberIds.filter((id) => id !== characterId),
-        trackingMode: characters.length > 1 ? current.trackingMode : "solo",
+        activeCharacterId: current.activeCharacterId === characterId ? sibling.id : current.activeCharacterId,
       };
     });
   };
@@ -2245,22 +2246,22 @@ export default function App() {
     onCreateAccount={tab === "characters" ? undefined : () => openProfileForm("account")}
     onCreateCharacter={tab === "characters" || accountCharacters.length >= CHARACTERS_PER_ACCOUNT ? undefined : () => openProfileForm("character")}
   />;
-  const trackingModes = state.characters.length > 1 && <div className="tracking-mode-switch" role="group" aria-label={tx("Modo de registro", "Tracking mode")}>
+  const trackingModes = state.accounts.length > 1 && <div className="tracking-mode-switch" role="group" aria-label={tx("Modo de registro", "Tracking mode")}>
     <button type="button" aria-pressed={!isTeamMode} className={!isTeamMode ? "selected" : ""} onClick={() => setTrackingMode("solo")}><UserRound size={16} /> {tx("Solitario", "Solo")}</button>
     <button type="button" aria-pressed={isTeamMode} className={isTeamMode ? "selected team" : ""} onClick={() => setTrackingMode("team")}><Users size={16} /> {tx("Equipo", "Team")}</button>
   </div>;
   const teamSettings = isTeamMode && <>
-    <div className="character-progress-list" role="group" aria-label={tx("Integrantes del equipo", "Team members")}>
-      {characterSummaries.map(({ character, points, chance }) => {
-        const selected = state.teamMemberIds.includes(character.id);
-        return <button type="button" key={character.id} aria-pressed={selected} className={selected ? "selected" : ""} onClick={() => toggleTeamMember(character.id)}>
-          <span className="character-avatar"><UserRound size={17} /></span>
-          <span className="character-progress-copy"><strong>{character.name}</strong><small>{accountsById.get(character.accountId)?.name} · {points} {tx("puntos", "points")} · {chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((points / target) * 100))}%` }} /></span></span>
+    <div className="character-progress-list" role="group" aria-label={tx("Cuentas del equipo", "Team accounts")}>
+      {accountSummaries.map(({ account, id, points, chance }) => {
+        const selected = state.teamMemberIds.includes(id);
+        return <button type="button" key={account.id} aria-pressed={selected} className={selected ? "selected" : ""} onClick={() => toggleTeamMember(id)}>
+          <span className="character-avatar"><Users size={17} /></span>
+          <span className="character-progress-copy"><strong>{account.name}</strong><small>{points} {tx("puntos", "points")} · {chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((points / target) * 100))}%` }} /></span></span>
           <span className={`team-member-check ${selected ? "selected" : ""}`}>{selected ? <Check size={14} /> : <Plus size={14} />}</span>
         </button>;
       })}
     </div>
-    <div className={`team-guidance ${teamReady ? "ready" : "warning"}`}><Users size={17} /><span><strong>{state.teamMemberIds.length} {tx("personajes en este equipo.", "characters on this team.")}</strong>{teamReady ? tx(" Cada recompensa se suma una vez a todos los seleccionados.", " Each reward is added once to every selected character.") : tx(" Selecciona al menos dos para comenzar.", " Select at least two to begin.")}</span><button type="button" className="secondary compact" onClick={startNewTeamCount}><RotateCcw size={15} /> {tx("Nuevo conteo en 0", "New count at 0")}</button></div>
+    <div className={`team-guidance ${teamReady ? "ready" : "warning"}`}><Users size={17} /><span><strong>{state.teamMemberIds.length} {tx("cuentas en este equipo.", "accounts on this team.")}</strong>{teamReady ? tx(" Cada recompensa se suma una vez a cada cuenta seleccionada.", " Each reward is added once to each selected account.") : tx(" Selecciona al menos dos para comenzar.", " Select at least two to begin.")}</span><button type="button" className="secondary compact" onClick={startNewTeamCount}><RotateCcw size={15} /> {tx("Nuevo conteo en 0", "New count at 0")}</button></div>
   </>;
 
   return (
@@ -2358,9 +2359,9 @@ export default function App() {
                     {characterPicker}
                     {trackingModes}
                   </div>
-                  <span className="eyebrow"><Sparkles size={14} /> {isTeamMode ? tx("CONTEO DE EQUIPO", "TEAM COUNT") : tx("INTENTO ACTUAL", "CURRENT ATTEMPT")}</span>
+                  <span className="eyebrow"><Sparkles size={14} /> {isTeamMode ? tx("CONTEO DE EQUIPO", "TEAM COUNT") : tx("INTENTO DE LA CUENTA", "ACCOUNT ATTEMPT")}</span>
                   <h2>{currentPoints}<small> / {target} {tx("puntos", "points")}</small></h2>
-                  <p>{isTeamMode ? `${currentClaims} ${english ? (currentClaims === 1 ? "shared reward" : "shared rewards") : (currentClaims === 1 ? "recompensa compartida" : "recompensas compartidas")}. ${tx("Se suman al intento individual de cada integrante.", "They are added to every member's individual attempt.")}` : `${currentClaims} ${english ? (currentClaims === 1 ? "claimed reward" : "claimed rewards") : (currentClaims === 1 ? "recompensa reclamada" : "recompensas reclamadas")}. ${tx("La caja puede salir antes: regístrala cuando aparezca.", "The crate may drop early: record it when it appears.")}`}</p>
+                  <p>{isTeamMode ? `${currentClaims} ${english ? (currentClaims === 1 ? "shared reward" : "shared rewards") : (currentClaims === 1 ? "recompensa compartida" : "recompensas compartidas")}. ${tx("Se suman al intento de cada cuenta seleccionada.", "They are added to each selected account's attempt.")}` : `${currentClaims} ${english ? (currentClaims === 1 ? "claimed reward" : "claimed rewards") : (currentClaims === 1 ? "recompensa reclamada" : "recompensas reclamadas")}. ${tx("Los personajes de esta cuenta comparten el intento.", "Characters on this account share the same attempt.")}`}</p>
                   <RewardProgressBar value={currentPoints} target={target} label={tx("Progreso del intento", "Attempt progress")} />
                   <div className="hero-actions">
                     {!isTeamMode && <button type="button" className="primary" disabled={currentActions.length === 0} onClick={() => markBox("normal")}><Box size={19} /> {tx("¡Salió la caja!", "The crate dropped!")}</button>}
@@ -2376,7 +2377,7 @@ export default function App() {
               <article className="chance-card panel">
                 <span className="eyebrow"><BarChart3 size={14} /> {tx("ESTIMACIÓN OBSERVADA", "OBSERVED ESTIMATE")}</span>
                 <strong className="chance-value">{displayedChance.toFixed(1)}%</strong>
-                <p>{isTeamMode ? tx("Promedio del porcentaje individual de los personajes seleccionados. Cada uno conserva su propio intento.", "Average individual percentage of the selected characters. Each keeps a separate attempt.") : tx("Probabilidad acumulada estimada únicamente con tus valores manuales y las cajas de este personaje.", "Estimated cumulative probability based only on your manual values and this character's crates.")}</p>
+                <p>{isTeamMode ? tx("Promedio de los porcentajes de las cuentas seleccionadas.", "Average of the estimates for the selected accounts.") : tx("Probabilidad acumulada estimada con tus valores manuales y las cajas de esta cuenta.", "Estimated cumulative probability based on your manual values and this account's crates.")}</p>
                     <div className="mini-stats"><span><small>{tx("Promedio", "Average")}</small><strong>{stats.count ? stats.average.toFixed(1) : "—"}</strong></span><span><small>{tx("Muestras", "Samples")}</small><strong>{stats.count}</strong></span></div>
               </article>
             </div>
@@ -2456,7 +2457,7 @@ export default function App() {
             </section>
 
             {breakdown.length > 0 && <article className="attempt-log panel">
-              <div className="panel-title"><div><span className="eyebrow">{tx("DESGLOSE", "BREAKDOWN")}</span><h3>{isTeamMode ? tx("Conteo actual del equipo", "Current team count") : `${tx("Intento de", "Attempt for")} ${activeCharacter.name}`}</h3></div><button type="button" className="danger-quiet" onClick={resetAttempt}><RotateCcw size={16} /> {tx(isTeamMode ? "Nuevo conteo" : "Reiniciar", isTeamMode ? "New count" : "Reset")}</button></div>
+              <div className="panel-title"><div><span className="eyebrow">{tx("DESGLOSE", "BREAKDOWN")}</span><h3>{isTeamMode ? tx("Conteo actual del equipo", "Current team count") : `${tx("Intento de", "Attempt for")} ${activeAccount.name}`}</h3></div><button type="button" className="danger-quiet" onClick={resetAttempt}><RotateCcw size={16} /> {tx(isTeamMode ? "Nuevo conteo" : "Reiniciar", isTeamMode ? "New count" : "Reset")}</button></div>
               {breakdown.map((item) => <div className="log-row" key={item.name}><span>{item.name}<small>{item.count}× {tx("reclamado", "claimed")}</small></span><strong>{pointsLabel(item.points, language)}</strong></div>)}
             </article>}
 
@@ -2504,7 +2505,7 @@ export default function App() {
         {tab === "characters" && (
           <section className="page characters-page">
             <article className="character-manager panel">
-              <div className="panel-title"><h2>{tx("Cuentas de juego", "Game accounts")}</h2></div>
+              <div className="panel-title"><h2>{tx("Cuentas de juego", "Game accounts")}</h2><span className="character-limit">{pointsLabel(activeAccountPoints, language)} · {tx("Caja de la cuenta", "Account crate")}</span></div>
               {characterPicker}
               <div className="character-profile-tools">
                 <label>{tx("Nombre de la cuenta", "Account name")}
@@ -2526,14 +2527,13 @@ export default function App() {
                 </form>
               </div>
               <div className="character-manager-list">
-                {characterSummaries.filter(({ character }) => character.accountId === activeAccount.id).map(({ character, points, chance }) => (
+                {accountCharacters.map((character) => (
                   <div className="character-manager-row" key={character.id} aria-current={character.id === activeCharacter.id ? "true" : undefined}>
                     <span className="character-avatar"><UserRound size={18} /></span>
                     <label>{tx("Nombre del personaje", "Character name")}
                       <input key={character.name} {...profileNameField(character, renameCharacter)} aria-label={`${tx("Nombre de", "Name of")} ${character.name}`} />
                     </label>
-                    <span className="character-manager-stats"><strong>{points} {tx("puntos", "points")}</strong><small>{chance.toFixed(1)}% {tx("estimado", "estimated")}</small></span>
-                    <button type="button" className="character-delete" disabled={state.characters.length <= 1} aria-label={`${tx("Eliminar", "Delete")} ${character.name}`} onClick={() => removeCharacter(character.id)}><Trash2 size={16} /></button>
+                    <button type="button" className="character-delete" disabled={accountCharacters.length <= 1} aria-label={`${tx("Eliminar", "Delete")} ${character.name}`} onClick={() => removeCharacter(character.id)}><Trash2 size={16} /></button>
                   </div>
                 ))}
               </div>
@@ -2545,7 +2545,7 @@ export default function App() {
         {tab === "history" && (
           <section className="page history-page">
             <div className="stats-grid">
-              <StatCard icon={Box} label={`${tx("Muestras", "Samples")} · ${activeCharacter.name}`} value={String(stats.count)} />
+              <StatCard icon={Box} label={`${tx("Muestras", "Samples")} · ${activeAccount.name}`} value={String(stats.count)} />
               <StatCard icon={Minus} label={tx("Más baja", "Lowest")} value={stats.count ? pointsLabel(stats.minimum, language) : "—"} />
               <StatCard icon={MonitorUp} label={tx("Más alta", "Highest")} value={stats.count ? pointsLabel(stats.maximum, language) : "—"} />
               <StatCard icon={BarChart3} label={tx("Promedio", "Average")} value={stats.count ? pointsLabel(Number(stats.average.toFixed(1)), language) : "—"} />
@@ -2567,10 +2567,9 @@ export default function App() {
             {state.boxes.length === 0 ? <div className="empty-card history-empty"><History size={32} /><strong>{tx("Todavía no hay cajas registradas", "No crates recorded yet")}</strong><span>{tx("Cuando pulses “¡Salió la caja!”, aparecerá aquí con todos los datos del intento.", "When you press ‘The crate dropped!’, it will appear here with all attempt details.")}</span></div> : (
               <div className="history-list">
                 {state.boxes.map((box, index) => {
-                  const character = state.characters.find((item) => item.id === (box.characterId ?? DEFAULT_CHARACTER_ID));
-                  const account = character && accountsById.get(character.accountId);
-                  const characterName = account && character ? `${account.name} · ${character.name}` : box.characterName ?? tx("Personaje principal", "Main character");
-                  return <CrateHistoryCard key={box.id} box={box} number={state.boxes.length - index} characterName={characterName} formattedDate={formatDate(box.occurredAt, language)} pointsText={pointsLabel(box.points, language)} tx={tx} />;
+                  const account = accountsById.get(accountIdForTrackingId(box.characterId ?? DEFAULT_CHARACTER_ID));
+                  const accountName = account?.name ?? box.characterName ?? tx("Cuenta principal", "Main account");
+                  return <CrateHistoryCard key={box.id} box={box} number={state.boxes.length - index} characterName={accountName} formattedDate={formatDate(box.occurredAt, language)} pointsText={pointsLabel(box.points, language)} tx={tx} />;
                 })}
               </div>
             )}

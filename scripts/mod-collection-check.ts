@@ -4,7 +4,7 @@ import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncP
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
 import resonanceReference from "../catalog/resonance-mod-variants.json" with { type: "json" };
-import { DEFAULT_CHARACTER_ID, actionsForCharacter, legacyAccountId, type ShinyModRecord } from "../src/model.ts";
+import { DEFAULT_CHARACTER_ID, actionsForCharacter, accountIdForTrackingId, type ShinyModRecord } from "../src/model.ts";
 
 const old: ShinyModRecord = { id: "old", catalogId: "new-shiny-19505234-2410234", modName: "Hora punta", groupName: "Zapatos", variant: "Estrella Descendente", attempts: 31, isShiny: false, createdAt: "2026-10-01T10:00:00.000Z" };
 const t1 = "2026-11-17T14:00:00.000Z", t2 = "2026-11-17T14:01:00.000Z", t3 = "2026-11-17T14:02:00.000Z";
@@ -120,7 +120,7 @@ const legacyProfiles = {
 };
 const migrated = importState(JSON.stringify(legacyProfiles));
 assert.deepEqual(migrated.accounts.map(({ id, name }) => [id, name]), [
-  [legacyAccountId(DEFAULT_CHARACTER_ID), "Astralis"], [legacyAccountId(alternate.id), "Alterno"],
+  [accountIdForTrackingId(DEFAULT_CHARACTER_ID), "Astralis"], [accountIdForTrackingId(alternate.id), "Alterno"],
 ]);
 assert.equal(migrated.activeCharacterId, alternate.id);
 assert.deepEqual(migrated.teamMemberIds, legacyProfiles.teamMemberIds);
@@ -145,6 +145,29 @@ assert.equal(recoverPersonalBackup(renamed, personalSyncPayload(grouped)).accoun
 assert.equal(recoverPersonalBackup(grouped, personalSyncPayload(renamed)).accounts[0].name, "Astralis II");
 const removed = { ...grouped, characters: migrated.characters, deletedCharacterIds: [otherCharacter.id] };
 assert.equal(recoverPersonalBackup(removed, personalSyncPayload(grouped)).characters.length, 2);
+
+const accountProgress = importState(JSON.stringify({
+  ...grouped,
+  actions: [
+    ...grouped.actions,
+    { ...legacyRewards[0], id: "legacy-sibling-reward", characterIds: [otherCharacter.id], points: 4 },
+    { ...legacyRewards[0], id: "legacy-team-reward", characterIds: [DEFAULT_CHARACTER_ID, otherCharacter.id, alternate.id], trackingMode: "team" },
+  ],
+  boxes: [...migrated.boxes, { id: "closed-on-sibling", characterId: otherCharacter.id, occurredAt: t3, points: 4, claims: 1, actionIds: ["legacy-sibling-reward"], breakdown: [] }],
+  pointRoundBoundaries: { [`solo:${DEFAULT_CHARACTER_ID}`]: t1, [`solo:${otherCharacter.id}`]: t2 },
+  teamMemberIds: [DEFAULT_CHARACTER_ID, otherCharacter.id, alternate.id],
+}));
+assert.equal(accountProgress.actions.some((reward) => reward.id === "legacy-sibling-reward"), false);
+assert.equal(accountProgress.boxes.find((box) => box.id === "closed-on-sibling")?.characterId, DEFAULT_CHARACTER_ID);
+assert.deepEqual(accountProgress.actions.find((reward) => reward.id === "legacy-team-reward")?.characterIds, [DEFAULT_CHARACTER_ID, alternate.id]);
+assert.deepEqual(accountProgress.teamMemberIds, [DEFAULT_CHARACTER_ID, alternate.id]);
+assert.deepEqual(accountProgress.pointRoundBoundaries, { [`solo:${DEFAULT_CHARACTER_ID}`]: t2 });
+const replacedPrimary = { ...accountProgress, characters: accountProgress.characters.filter((character) => character.id !== DEFAULT_CHARACTER_ID), deletedCharacterIds: [DEFAULT_CHARACTER_ID], activeCharacterId: otherCharacter.id };
+for (const restored of [importState(JSON.stringify(replacedPrimary)), recoverPersonalBackup(replacedPrimary, personalSyncPayload(accountProgress))]) {
+  assert.equal(restored.accounts.length, 2);
+  assert.equal(restored.characters.some((character) => character.id === DEFAULT_CHARACTER_ID), false);
+  assert.equal(actionsForCharacter(restored.actions, DEFAULT_CHARACTER_ID).reduce((points, action) => points + action.points, 0), 12);
+}
 
 const twelveCharacters = [...state.characters, ...Array.from({ length: 11 }, (_, index) => ({ id: `character-${index + 1}`, name: `Alterno ${index + 1}`, createdAt: t1 }))];
 const fullCollection = twelveCharacters.flatMap((character) => SHINY_MOD_CATALOG.map((item) => ({

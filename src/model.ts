@@ -249,8 +249,13 @@ export const DEFAULT_ACCOUNT_NAME = "Cuenta principal";
 export const DEFAULT_CHARACTER_NAME = "Personaje principal";
 export const CHARACTERS_PER_ACCOUNT = 10;
 
-export function legacyAccountId(characterId: string) {
+export function accountIdForTrackingId(characterId: string) {
   return `account:${characterId}`;
+}
+
+// Caja keeps the original identifier used by existing reward and crate records.
+export function accountTrackingId(accountId: string) {
+  return accountId.startsWith("account:") ? accountId.slice("account:".length) : accountId;
 }
 
 export const GAME_DAY_TIME_ZONE = "America/Bogota";
@@ -358,7 +363,7 @@ export function removeBoxCompletedActions(actions: PointAction[], boxes: BoxReco
 
 export function createInitialCharacterTracking(now = Date.now()) {
   const createdAt = new Date(now).toISOString();
-  const accountId = legacyAccountId(DEFAULT_CHARACTER_ID);
+  const accountId = accountIdForTrackingId(DEFAULT_CHARACTER_ID);
   return {
     accounts: [{ id: accountId, name: DEFAULT_ACCOUNT_NAME, createdAt }] as AccountProfile[],
     characters: [{ id: DEFAULT_CHARACTER_ID, accountId, name: DEFAULT_CHARACTER_NAME, createdAt }] as CharacterProfile[],
