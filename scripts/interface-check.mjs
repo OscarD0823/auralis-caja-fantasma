@@ -183,6 +183,21 @@ assert(!(await read("src/GameLogoMark.tsx")).includes("EmblemRelief"), "Do not b
 const counter = await read("src/CounterChestArt.tsx");
 assert(counter.includes("memo(function CounterChestArt") && counter.includes("<CrateOpeningArt compact") && !counter.includes("<img") && !counter.includes("setInterval"));
 const app = await read("src/App.tsx");
+assert(!/tracking-mode-switch|team-guidance|teamSettings|setTrackingMode|startNewTeamCount|toggleTeamMember|isTeamMode/.test(app), "Team mode must have no interactive entry point.");
+assert(app.includes('profilePicker={accountPicker} accountKey={trackingId}') && app.includes('modsForAccount(state.shinyMods, activeAccount.id)') && app.includes('updateAccountMods(current.shinyMods, activeAccount.id, update)'), "Module reads and writes must use the same account.");
+const ProfileSelector = await loadComponent("src/CharacterSelector.tsx");
+const profiles = {
+  accounts: [{ id: "account-a", name: "Cuenta A", createdAt: "" }, { id: "account-b", name: "Cuenta B", createdAt: "" }],
+  accountId: "account-a",
+  characters: [{ id: "a", accountId: "account-a", name: "Personaje A", createdAt: "" }, { id: "b", accountId: "account-a", name: "Personaje B", createdAt: "" }],
+  characterId: "a", language: "es", onSelectAccount() {}, onSelectCharacter() {},
+};
+const accountOnlyMarkup = renderToStaticMarkup(createElement(ProfileSelector, { ...profiles, accountOnly: true }));
+assert.equal((accountOnlyMarkup.match(/<select\b/g) ?? []).length, 1);
+assert(accountOnlyMarkup.includes("Cuenta A") && accountOnlyMarkup.includes("Cuenta B") && !accountOnlyMarkup.includes("Personaje A"));
+const pointsMarkup = renderToStaticMarkup(createElement(ProfileSelector, profiles));
+assert.equal((pointsMarkup.match(/<select\b/g) ?? []).length, 2);
+assert(pointsMarkup.includes("Personaje A") && pointsMarkup.includes("Personaje B"));
 assert(app.includes("<StartupOpeningVideo previewAtMs={previewMs}") && app.includes("<CounterChestArt value={activeAccountPoints} target={target}") && !app.includes("PHANTOM_CRATE_IMAGE") && !app.includes("<CrateOpeningArt"));
 assert(app.includes('(creatorAccess === "granted" || ownerEntryRequested) && <article className="owner-panel panel">'), "Visitors must not see the owner login panel by default.");
 assert(app.includes('event.ctrlKey && event.altKey && event.shiftKey') && !app.includes("Suma lo que reclames"));
