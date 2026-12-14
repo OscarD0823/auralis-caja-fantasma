@@ -19,7 +19,7 @@ const loadComponent = async (file, exportName = "default") => {
     if (extname(path) === ".css") return {};
     if (cache.has(path)) return cache.get(path).exports;
     const module = { exports: {} }; cache.set(path, module);
-    const compiled = ts.transpileModule(readFileSync(path, "utf8").replaceAll("import.meta.env.DEV", "false"), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
+    const compiled = ts.transpileModule(readFileSync(path, "utf8").replaceAll("import.meta.env.DEV", "false"), { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
     const require = name => {
       if (!name.startsWith(".")) return createRequire(path)(name);
       const base = resolve(dirname(path), name);
@@ -228,7 +228,7 @@ const renderedA = renderAccountCollection(demoCharacters[0]);
 const renderedB = renderAccountCollection(demoCharacters[1]);
 const renderedOther = renderAccountCollection(demoCharacters[2]);
 assert.equal(renderedA, renderedB, "Switching characters in the same account must render the identical collection.");
-assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must render as Shiny: ' + renderedA.slice(-14000));
+assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must render as Shiny');
 assert.match(renderedA.replace(/<!--.*?-->/g, ''), /Intentos fallidos<\/span><strong>4<\/strong>/, 'Shared module must render four attempts');
 assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.replace(/<!--.*?-->/g, '').includes('Nv. 8'));
 
