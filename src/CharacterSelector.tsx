@@ -12,9 +12,10 @@ export type CharacterSelectorProps = {
   onSelectCharacter: (id: string) => void;
   onCreateAccount?: () => void;
   onCreateCharacter?: () => void;
+  accountOnly?: boolean;
 };
 
-export default function CharacterSelector({ accounts, accountId, characters, characterId, language, onSelectAccount, onSelectCharacter, onCreateAccount, onCreateCharacter }: CharacterSelectorProps) {
+export default function CharacterSelector({ accounts, accountId, characters, characterId, language, onSelectAccount, onSelectCharacter, onCreateAccount, onCreateCharacter, accountOnly = false }: CharacterSelectorProps) {
   const spanish = language === "es";
   return <div className="profile-selectors">
     <label className="character-selector">
@@ -28,7 +29,7 @@ export default function CharacterSelector({ accounts, accountId, characters, cha
         {onCreateAccount && <option value="">{spanish ? "Crear cuenta…" : "Add an account…"}</option>}
       </select>
     </label>
-    <label className="character-selector">
+    {!accountOnly && <label className="character-selector">
       <span><UserRound size={15} aria-hidden="true" />{translate(language, "Personaje", "Character")}</span>
       <select value={characterId} onChange={(event) => {
         const id = event.currentTarget.value;
@@ -38,6 +39,6 @@ export default function CharacterSelector({ accounts, accountId, characters, cha
         {characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
         {onCreateCharacter && <option value="">{spanish ? "Crear personaje…" : "Add a character…"}</option>}
       </select>
-    </label>
+    </label>}
   </div>;
 }
