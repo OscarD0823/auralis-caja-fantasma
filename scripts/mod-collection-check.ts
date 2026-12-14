@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { adjustModAttempts, catalogModRecordId, mergeModProgress, modLevel, modRecordCharacterId, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
+import { adjustModAttempts, catalogModRecordId, mergeModProgress, modLevel, modRecordCharacterId, modsForAccount, updateAccountMods, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
 import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncPayload, personalDurableHistoryCount, personalSyncPayload, recoverPersonalBackup } from "../src/storage.ts";
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
@@ -205,6 +205,51 @@ const afterPersonalCorrection = detachCharacterFromActions(sharedBackup.actions,
 assert.equal(actionsForPointCharacter(afterPersonalCorrection, primary).length, 1);
 assert.equal(actionsForPointCharacter(afterPersonalCorrection, otherCharacter).length, 0);
 assert.equal(sharedAccount.id, otherCharacter.accountId);
+
+// Switch between sibling characters, edit their shared collection, then reopen or sync.
+const siblingOnlyId = "legacy-custom-sibling";
+const secondVariant = SHINY_MOD_CATALOG.find((item) => item.id !== sameVariant)!;
+const siblingOnlyCatalog = {
+  ...old, id: catalogModRecordId(otherCharacter.id, secondVariant.id), characterId: otherCharacter.id,
+  catalogId: secondVariant.id, modName: secondVariant.baseName, variant: secondVariant.variant,
+  groupName: secondVariant.groupName, level: 17, isShiny: false, levelUpdatedAt: t1, attempts: 3,
+};
+const oldSiblingBackup = { ...grouped, shinyMods: [
+  ...sharedBackup.shinyMods,
+  siblingOnlyCatalog,
+  { ...old, id: siblingOnlyId, catalogId: undefined, characterId: otherCharacter.id, level: 12, attempts: 8 },
+] };
+let switched = importState(JSON.stringify(oldSiblingBackup));
+const selectedMods = (snapshot: typeof switched) => {
+  const selected = snapshot.characters.find((character) => character.id === snapshot.activeCharacterId)!;
+  return modsForAccount(snapshot.shinyMods, selected.accountId);
+};
+switched = { ...switched, activeCharacterId: primary.id };
+const primaryView = selectedMods(switched);
+switched = { ...switched, activeCharacterId: otherCharacter.id };
+assert.deepEqual(selectedMods(switched), primaryView, "Both characters must see identical levels, attempts and Shiny flags.");
+assert.equal(primaryView.find((item) => item.id === siblingOnlyId)?.level, 12);
+const secondId = catalogModRecordId(DEFAULT_CHARACTER_ID, secondVariant.id);
+assert.equal(primaryView.find((item) => item.id === secondId)?.attempts, 3);
+const modified = { ...switched, shinyMods: updateAccountMods(switched.shinyMods, otherCharacter.accountId, (records) =>
+  records.map((item) => item.id === secondId ? setModProgress(adjustModAttempts(item, 1, Date.parse(t3)), "shiny", t3) : item)) };
+const expected = modsForAccount(modified.shinyMods, sharedAccount.id);
+assert.equal(expected.find((item) => item.id === secondId)?.attempts, 4);
+assert.equal(expected.find((item) => item.id === secondId)?.isShiny, true);
+for (const restored of [
+  importState(JSON.stringify(modified)),
+  recoverPersonalBackup(initialState(), personalSyncPayload(modified)),
+  mergePersonalSyncPayload(modified, personalSyncPayload(switched), true),
+  mergePersonalSyncPayload(switched, personalSyncPayload(modified)),
+  importState(JSON.stringify({ ...modified, characters: modified.characters.filter((item) => item.id !== primary.id), deletedCharacterIds: [primary.id] })),
+]) {
+  const restoredMods = modsForAccount(restored.shinyMods, sharedAccount.id);
+  assert.deepEqual(restoredMods.map((item) => [item.id, item.level, item.attempts, item.isShiny]).sort(), expected.map((item) => [item.id, item.level, item.attempts, item.isShiny]).sort());
+  assert.equal(modsForAccount(restored.shinyMods, accountIdForTrackingId(alternate.id)).length, 1);
+  assert.equal(restored.trackingMode, "solo", "Legacy Team mode cannot become active.");
+}
+assert.deepEqual(selectedMods({ ...modified, activeCharacterId: alternate.id }), modsForAccount(modified.shinyMods, accountIdForTrackingId(alternate.id)));
+assert.equal(importState(JSON.stringify({ ...modified, trackingMode: "team" })).trackingMode, "solo");
 
 const twelveCharacters = [...state.characters, ...Array.from({ length: 11 }, (_, index) => ({ id: `character-${index + 1}`, name: `Alterno ${index + 1}`, createdAt: t1 }))];
 const fullCollection = twelveCharacters.flatMap((character) => SHINY_MOD_CATALOG.map((item) => ({
