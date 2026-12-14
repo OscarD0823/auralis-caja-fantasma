@@ -477,6 +477,19 @@ pub(crate) fn merge_live_personal_payloads(
     let incoming_contains_current = current_durable_ids.is_subset(&incoming_durable_ids);
     let incoming_dominates = incoming_contains_current && !current_contains_incoming;
     let current_dominates = current_contains_incoming && !incoming_contains_current;
+    let legacy_main_name = [&current, &incoming].iter().find_map(|payload| {
+        payload
+            .get("characters")?
+            .as_array()?
+            .iter()
+            .find(|profile| {
+                profile["id"] == "character-main" && profile.get("accountId").is_none()
+            })?
+            .get("name")?
+            .as_str()
+            .filter(|name| !name.trim().is_empty() && *name != "Personaje principal")
+            .map(str::to_owned)
+    });
 
     let mut deleted_action_ids = merge_string_array(
         current.get("deletedActionIds"),
@@ -532,6 +545,22 @@ pub(crate) fn merge_live_personal_payloads(
         }
         let value = merge_id_array(current.get(field), incoming.get(field), field);
         current.insert(field.into(), value);
+    }
+    // A fresh host can receive a customized main profile from a client yet to migrate.
+    if let Some(name) = legacy_main_name {
+        if let Some(main) = current
+            .get_mut("accounts")
+            .and_then(Value::as_array_mut)
+            .and_then(|accounts| {
+                accounts.iter_mut().find(|account| {
+                    account["id"] == "account:character-main"
+                        && account["name"] == "Cuenta principal"
+                        && profile_name_time(account).is_empty()
+                })
+            })
+        {
+            main["name"] = Value::String(name);
+        }
     }
     // Closure markers are character-specific and survive stale or concurrent peers.
     // This is not a deletion: retain the historical reward and team totals.
@@ -1604,16 +1633,44 @@ mod tests {
             "characters":[{"id":"alt","name":"First character name","accountId":"account-a"}]
         });
         for (a, b) in [(&old, &grouped), (&grouped, &old)] {
-            let merged = merge_live_personal_payloads(&a.to_string(), &b.to_string(), true).unwrap();
+            let merged =
+                merge_live_personal_payloads(&a.to_string(), &b.to_string(), true).unwrap();
             let merged = merge_live_personal_payloads(&merged, &stale.to_string(), true).unwrap();
             let value: Value = serde_json::from_str(&merged).unwrap();
             let characters = value["characters"].as_array().unwrap();
-            assert!(characters.iter().all(|character| character["accountId"] == "account-a"));
-            assert_eq!(characters.iter().find(|character| character["id"] == "alt").unwrap()["name"], "Scout");
+            assert!(characters
+                .iter()
+                .all(|character| character["accountId"] == "account-a"));
+            assert_eq!(
+                characters
+                    .iter()
+                    .find(|character| character["id"] == "alt")
+                    .unwrap()["name"],
+                "Scout"
+            );
             let accounts = value["accounts"].as_array().unwrap();
-            assert_eq!(accounts.iter().find(|account| account["id"] == "account-a").unwrap()["name"], "Expedition");
+            assert_eq!(
+                accounts
+                    .iter()
+                    .find(|account| account["id"] == "account-a")
+                    .unwrap()["name"],
+                "Expedition"
+            );
             assert_eq!(value["deletedCharacterIds"], json!(["retired"]));
             assert_eq!(value["activityHistory"][0]["id"], "old-reward");
+        }
+    }
+
+    #[test]
+    fn carries_a_legacy_main_name_into_a_fresh_host() {
+        let fresh = r#"{"accounts":[{"id":"account:character-main","name":"Cuenta principal"}],"characters":[{"id":"character-main","name":"Personaje principal","accountId":"account:character-main"}]}"#;
+        let older = r#"{"characters":[{"id":"character-main","name":"Astralis"}],"activityHistory":[{"id":"silo"}]}"#;
+        for (a, b) in [(fresh, older), (older, fresh)] {
+            let merged = merge_live_personal_payloads(a, b, true).unwrap();
+            let value: Value = serde_json::from_str(&merged).unwrap();
+            assert_eq!(value["accounts"][0]["name"], "Astralis");
+            assert_eq!(value["characters"][0]["name"], "Personaje principal");
+            assert_eq!(value["activityHistory"][0]["id"], "silo");
         }
     }
 
