@@ -16,6 +16,7 @@ const loadComponent = async (file, exportName = "default") => {
   const load = path => {
     if (extname(path) === ".png") return { default: `data:image/png;base64,${readFileSync(path).toString("base64")}` };
     if (extname(path) === ".mp4") return { default: "/assets/chest-opening.mp4" };
+    if (extname(path) === ".css") return {};
     if (cache.has(path)) return cache.get(path).exports;
     const module = { exports: {} }; cache.set(path, module);
     const compiled = ts.transpileModule(readFileSync(path, "utf8").replaceAll("import.meta.env.DEV", "false"), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -198,6 +199,36 @@ assert(accountOnlyMarkup.includes("Cuenta A") && accountOnlyMarkup.includes("Cue
 const pointsMarkup = renderToStaticMarkup(createElement(ProfileSelector, profiles));
 assert.equal((pointsMarkup.match(/<select\b/g) ?? []).length, 2);
 assert(pointsMarkup.includes("Personaje A") && pointsMarkup.includes("Personaje B"));
+const ModCollectionView = await loadComponent("src/ModCollection.tsx");
+const readAccountMods = await loadComponent("src/modProgress.ts", "modsForAccount");
+const demoCatalog = {
+  SHINY_MOD_CATALOG: [{ id: "demo-mod", groupId: "weapon-burn", baseName: "Módulo de prueba", baseEnglishName: "Test mod", groupName: "Arma", variant: "General" }],
+  SHINY_MOD_GROUPS: [{ id: "weapon-burn", category: "weapon", name: "Arma · Quemadura" }],
+  MOD_PIECES: [{ id: "weapon", es: "Arma", en: "Weapon" }],
+  canonicalModCatalogId: id => id,
+  normalizeModSearch: value => value,
+  matchesModSearch: () => true,
+  compareModVariants: (a, b) => a.localeCompare(b),
+  modVariantName: value => value,
+  SHINY_MOD_CATALOG_META: { abyssSourceUrl: "https://example.com" },
+};
+const demoAccounts = [{ id: "account:demo-a", name: "Cuenta A", createdAt: "" }, { id: "account:demo-b", name: "Cuenta B", createdAt: "" }];
+const demoCharacters = [{ id: "demo-a", accountId: "account:demo-a", name: "Personaje A", createdAt: "" }, { id: "demo-sibling", accountId: "account:demo-a", name: "Personaje B", createdAt: "" }, { id: "demo-b", accountId: "account:demo-b", name: "Personaje C", createdAt: "" }];
+const demoMods = [
+  { id: "shared-demo", characterId: "demo-a", catalogId: "demo-mod", modName: "Módulo de prueba", groupName: "Arma", variant: "General", level: 17, isShiny: true, attempts: 4, createdAt: "" },
+  { id: "other-demo", characterId: "demo-b", catalogId: "demo-mod", modName: "Módulo de prueba", groupName: "Arma", variant: "General", level: 8, isShiny: false, attempts: 0, createdAt: "" },
+];
+const renderAccountCollection = character => renderToStaticMarkup(createElement(ModCollectionView, {
+  catalog: demoCatalog, records: readAccountMods(demoMods, character.accountId), accountKey: character.accountId.slice("account:".length), language: "es", onChange() {},
+  profilePicker: createElement(ProfileSelector, { ...profiles, accounts: demoAccounts, accountId: character.accountId, characters: demoCharacters.filter(item => item.accountId === character.accountId), characterId: character.id, accountOnly: true }),
+}));
+const renderedA = renderAccountCollection(demoCharacters[0]);
+const renderedB = renderAccountCollection(demoCharacters[1]);
+const renderedOther = renderAccountCollection(demoCharacters[2]);
+assert.equal(renderedA, renderedB, "Switching characters in the same account must render the identical collection.");
+assert(renderedA.includes('mod-variant-card is-shiny') && renderedA.includes('Intentos fallidos</span><strong>4</strong>'));
+assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.includes('Nv. 8'));
+
 assert(app.includes("<StartupOpeningVideo previewAtMs={previewMs}") && app.includes("<CounterChestArt value={activeAccountPoints} target={target}") && !app.includes("PHANTOM_CRATE_IMAGE") && !app.includes("<CrateOpeningArt"));
 assert(app.includes('(creatorAccess === "granted" || ownerEntryRequested) && <article className="owner-panel panel">'), "Visitors must not see the owner login panel by default.");
 assert(app.includes('event.ctrlKey && event.altKey && event.shiftKey') && !app.includes("Suma lo que reclames"));
