@@ -183,7 +183,7 @@ assert(!(await read("src/GameLogoMark.tsx")).includes("EmblemRelief"), "Do not b
 const counter = await read("src/CounterChestArt.tsx");
 assert(counter.includes("memo(function CounterChestArt") && counter.includes("<CrateOpeningArt compact") && !counter.includes("<img") && !counter.includes("setInterval"));
 const app = await read("src/App.tsx");
-assert(app.includes("<StartupOpeningVideo previewAtMs={previewMs}") && app.includes("<CounterChestArt value={currentPoints} target={target}") && !app.includes("PHANTOM_CRATE_IMAGE") && !app.includes("<CrateOpeningArt"));
+assert(app.includes("<StartupOpeningVideo previewAtMs={previewMs}") && app.includes("<CounterChestArt value={activeAccountPoints} target={target}") && !app.includes("PHANTOM_CRATE_IMAGE") && !app.includes("<CrateOpeningArt"));
 assert(app.includes('(creatorAccess === "granted" || ownerEntryRequested) && <article className="owner-panel panel">'), "Visitors must not see the owner login panel by default.");
 assert(app.includes('event.ctrlKey && event.altKey && event.shiftKey') && !app.includes("Suma lo que reclames"));
 assert(openingStyles.includes(".startup-intro *, .startup-intro *::before, .startup-intro *::after { animation: none !important; }"), "Reduced motion must win the opening cascade.");
