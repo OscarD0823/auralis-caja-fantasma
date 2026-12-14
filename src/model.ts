@@ -132,11 +132,14 @@ export type PointRoundRecord = {
   breakdown: Array<{ activityId?: string; visionId?: string; name: string; count: number; points: number }>;
 };
 
-export type CharacterProfile = {
+export type AccountProfile = {
   id: string;
   name: string;
   createdAt: string;
+  nameUpdatedAt?: string;
 };
+
+export type CharacterProfile = AccountProfile & { accountId: string };
 
 export type ShinyModRecord = {
   id: string;
@@ -208,7 +211,9 @@ export type PersistedState = {
   pointRoundBoundaries: Record<string, string>;
   manualBaselinePoints: number[];
   shinyMods: ShinyModRecord[];
+  accounts: AccountProfile[];
   characters: CharacterProfile[];
+  deletedCharacterIds: string[];
   activeCharacterId: string;
   trackingMode: "solo" | "team";
   teamMemberIds: string[];
@@ -236,11 +241,18 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.36.2";
+export const APP_VERSION = "1.37.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
-export const CHARACTER_LIMIT = 12;
+export const DEFAULT_ACCOUNT_NAME = "Cuenta principal";
+export const DEFAULT_CHARACTER_NAME = "Personaje principal";
+export const CHARACTERS_PER_ACCOUNT = 10;
+
+export function legacyAccountId(characterId: string) {
+  return `account:${characterId}`;
+}
+
 export const GAME_DAY_TIME_ZONE = "America/Bogota";
 export const GAME_DAY_RESET_HOUR = 8;
 const GAME_DAY_FORMATTER = new Intl.DateTimeFormat("en-US", {
@@ -346,8 +358,11 @@ export function removeBoxCompletedActions(actions: PointAction[], boxes: BoxReco
 
 export function createInitialCharacterTracking(now = Date.now()) {
   const createdAt = new Date(now).toISOString();
+  const accountId = legacyAccountId(DEFAULT_CHARACTER_ID);
   return {
-    characters: [{ id: DEFAULT_CHARACTER_ID, name: "Personaje principal", createdAt }] as CharacterProfile[],
+    accounts: [{ id: accountId, name: DEFAULT_ACCOUNT_NAME, createdAt }] as AccountProfile[],
+    characters: [{ id: DEFAULT_CHARACTER_ID, accountId, name: DEFAULT_CHARACTER_NAME, createdAt }] as CharacterProfile[],
+    deletedCharacterIds: [] as string[],
     activeCharacterId: DEFAULT_CHARACTER_ID,
     trackingMode: "solo" as const,
     teamMemberIds: [DEFAULT_CHARACTER_ID],

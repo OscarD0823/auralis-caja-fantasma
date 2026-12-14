@@ -4,7 +4,7 @@ import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncP
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
 import resonanceReference from "../catalog/resonance-mod-variants.json" with { type: "json" };
-import { DEFAULT_CHARACTER_ID, type ShinyModRecord } from "../src/model.ts";
+import { DEFAULT_CHARACTER_ID, actionsForCharacter, legacyAccountId, type ShinyModRecord } from "../src/model.ts";
 
 const old: ShinyModRecord = { id: "old", catalogId: "new-shiny-19505234-2410234", modName: "Hora punta", groupName: "Zapatos", variant: "Estrella Descendente", attempts: 31, isShiny: false, createdAt: "2026-10-01T10:00:00.000Z" };
 const t1 = "2026-11-17T14:00:00.000Z", t2 = "2026-11-17T14:01:00.000Z", t3 = "2026-11-17T14:02:00.000Z";
@@ -101,6 +101,50 @@ for (const restored of [recoverPersonalBackup(initialState(), payload), mergePer
   assert.equal(restored.shinyMods.find((record) => record.characterId === alternate.id)?.level, 17);
   assert.equal(restored.shinyMods.find((record) => record.characterId === DEFAULT_CHARACTER_ID)?.attempts, 31);
 }
+
+const { accounts: _accounts, deletedCharacterIds: _deletedCharacters, ...legacyState } = state;
+const legacyRewards = [
+  { id: "main-reward", activityId: "silo", activityName: "Silo", points: 6, occurredAt: t1, characterIds: [DEFAULT_CHARACTER_ID] },
+  { id: "alt-reward", activityId: "silo", activityName: "Silo", points: 9, occurredAt: t1, characterIds: [alternate.id] },
+];
+const legacyProfiles = {
+  ...legacyState,
+  characters: [{ id: DEFAULT_CHARACTER_ID, name: "Astralis", createdAt: t1 }, alternate],
+  activeCharacterId: alternate.id,
+  teamMemberIds: [DEFAULT_CHARACTER_ID, alternate.id],
+  actions: legacyRewards,
+  activityHistory: legacyRewards.map((action) => ({ ...action, count: 1 })),
+  boxes: [{ id: "past-crate", characterId: alternate.id, occurredAt: t1, points: 27, claims: 27, breakdown: [] }],
+  pointRoundBoundaries: { [`solo:${alternate.id}`]: t1 },
+  shinyMods: [old, { ...alternateRecord, characterId: alternate.id }],
+};
+const migrated = importState(JSON.stringify(legacyProfiles));
+assert.deepEqual(migrated.accounts.map(({ id, name }) => [id, name]), [
+  [legacyAccountId(DEFAULT_CHARACTER_ID), "Astralis"], [legacyAccountId(alternate.id), "Alterno"],
+]);
+assert.equal(migrated.activeCharacterId, alternate.id);
+assert.deepEqual(migrated.teamMemberIds, legacyProfiles.teamMemberIds);
+assert.deepEqual(migrated.boxes, legacyProfiles.boxes);
+assert.deepEqual(migrated.pointRoundBoundaries, legacyProfiles.pointRoundBoundaries);
+assert.equal(migrated.shinyMods.find((item) => item.characterId === alternate.id)?.isShiny, true);
+assert.equal(actionsForCharacter(migrated.actions, DEFAULT_CHARACTER_ID)[0].points, 6);
+assert.equal(actionsForCharacter(migrated.actions, alternate.id)[0].points, 9);
+assert.equal(recoverPersonalBackup(initialState(), legacyProfiles).accounts[0].name, "Astralis");
+
+const otherCharacter = { id: "new-character", name: "Nómada", accountId: migrated.accounts[0].id, createdAt: t2 };
+const grouped = { ...migrated, characters: [...migrated.characters, otherCharacter] };
+const oldDevice = { ...legacyProfiles, characters: [...legacyProfiles.characters, { ...otherCharacter, accountId: undefined }] };
+assert.equal(mergePersonalSyncPayload(grouped, oldDevice, true).characters.find((character) => character.id === otherCharacter.id)?.accountId, otherCharacter.accountId);
+const independentlyMigrated = importState(JSON.stringify(oldDevice));
+const restoredGrouping = mergePersonalSyncPayload(independentlyMigrated, personalSyncPayload(grouped));
+assert.deepEqual(restoredGrouping.accounts, grouped.accounts);
+assert.equal(restoredGrouping.characters.find((character) => character.id === otherCharacter.id)?.accountId, otherCharacter.accountId);
+
+const renamed = { ...grouped, accounts: grouped.accounts.map((account, index) => index ? account : { ...account, name: "Astralis II", nameUpdatedAt: t3 }) };
+assert.equal(recoverPersonalBackup(renamed, personalSyncPayload(grouped)).accounts[0].name, "Astralis II");
+assert.equal(recoverPersonalBackup(grouped, personalSyncPayload(renamed)).accounts[0].name, "Astralis II");
+const removed = { ...grouped, characters: migrated.characters, deletedCharacterIds: [otherCharacter.id] };
+assert.equal(recoverPersonalBackup(removed, personalSyncPayload(grouped)).characters.length, 2);
 
 const twelveCharacters = [...state.characters, ...Array.from({ length: 11 }, (_, index) => ({ id: `character-${index + 1}`, name: `Alterno ${index + 1}`, createdAt: t1 }))];
 const fullCollection = twelveCharacters.flatMap((character) => SHINY_MOD_CATALOG.map((item) => ({

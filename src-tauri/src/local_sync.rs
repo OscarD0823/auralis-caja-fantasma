@@ -196,6 +196,14 @@ fn mod_attempts_time(record: &Value) -> &str {
         .unwrap_or("")
 }
 
+fn profile_name_time(profile: &Value) -> &str {
+    profile
+        .get("nameUpdatedAt")
+        .and_then(Value::as_str)
+        .filter(|stamp| stamp.len() == 24 && stamp.ends_with('Z'))
+        .unwrap_or("")
+}
+
 fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str) -> Value {
     let mut merged = current
         .and_then(Value::as_array)
@@ -229,6 +237,35 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
                 merge_string_array(merged[index].get("actionIds"), candidate.get("actionIds"));
             if let Some(existing) = merged[index].as_object_mut() {
                 existing.insert("actionIds".into(), action_ids);
+            }
+        }
+        if field == "accounts" {
+            let existing = &merged[index];
+            let candidate_time = profile_name_time(candidate);
+            let existing_time = profile_name_time(existing);
+            if candidate_time > existing_time
+                || (id == "account:character-main"
+                    && candidate_time.is_empty()
+                    && existing_time.is_empty()
+                    && existing.get("name").and_then(Value::as_str) == Some("Cuenta principal"))
+            {
+                merged[index] = candidate.clone();
+            }
+        }
+        if field == "characters" {
+            let existing = &merged[index];
+            let existing_account = existing.get("accountId").and_then(Value::as_str);
+            if let Some(account) = candidate.get("accountId").and_then(Value::as_str) {
+                let update = match existing_account {
+                    None => true,
+                    Some(previous) if previous == account => {
+                        profile_name_time(candidate) > profile_name_time(existing)
+                    }
+                    Some(previous) => previous == format!("account:{id}"),
+                };
+                if update {
+                    merged[index] = candidate.clone();
+                }
             }
         }
         if matches!(field, "shinyMods" | "characterMods") {
@@ -391,12 +428,13 @@ pub(crate) fn merge_live_personal_payloads(
     incoming_json: &str,
     prefer_incoming_on_equal: bool,
 ) -> Result<String, String> {
-    const ID_ARRAY_FIELDS: [&str; 6] = [
+    const ID_ARRAY_FIELDS: [&str; 7] = [
         "activityHistory",
         "boxes",
         "pointRounds",
         "shinyMods",
         "characterMods",
+        "accounts",
         "characters",
     ];
     let Value::Object(mut current) = serde_json::from_str::<Value>(current_json)
@@ -419,7 +457,9 @@ pub(crate) fn merge_live_personal_payloads(
         "manualBaselinePoints",
         "shinyMods",
         "characterMods",
+        "accounts",
         "characters",
+        "deletedCharacterIds",
     ];
     if !known_personal_fields
         .iter()
@@ -531,6 +571,13 @@ pub(crate) fn merge_live_personal_payloads(
         let team_member_ids =
             merge_string_array(current.get("teamMemberIds"), incoming.get("teamMemberIds"));
         current.insert("teamMemberIds".into(), team_member_ids);
+    }
+    if current.contains_key("deletedCharacterIds") || incoming.contains_key("deletedCharacterIds") {
+        let removed = merge_string_array(
+            current.get("deletedCharacterIds"),
+            incoming.get("deletedCharacterIds"),
+        );
+        current.insert("deletedCharacterIds".into(), removed);
     }
     let mut boundaries = current
         .get("pointRoundBoundaries")
@@ -1535,6 +1582,39 @@ mod tests {
             Some("2026-09-21T10:05:00.000Z")
         );
         assert_eq!(value["teamMemberIds"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn account_membership_and_profile_renames_survive_older_snapshots() {
+        let old = json!({
+            "accounts":[{"id":"account:alt","name":"Separated"}],
+            "characters":[{"id":"main","name":"Prior"},{"id":"alt","name":"Alt","accountId":"account:alt"}],
+            "activityHistory":[{"id":"old-reward"}]
+        });
+        let grouped = json!({
+            "accounts":[{"id":"account-a","name":"Expedition","nameUpdatedAt":"2026-12-13T12:01:00.000Z"}],
+            "characters":[
+                {"id":"main","name":"Main","accountId":"account-a"},
+                {"id":"alt","name":"Scout","accountId":"account-a","nameUpdatedAt":"2026-12-13T12:01:00.000Z"}
+            ],
+            "deletedCharacterIds":["retired"]
+        });
+        let stale = json!({
+            "accounts":[{"id":"account-a","name":"First name"}],
+            "characters":[{"id":"alt","name":"First character name","accountId":"account-a"}]
+        });
+        for (a, b) in [(&old, &grouped), (&grouped, &old)] {
+            let merged = merge_live_personal_payloads(&a.to_string(), &b.to_string(), true).unwrap();
+            let merged = merge_live_personal_payloads(&merged, &stale.to_string(), true).unwrap();
+            let value: Value = serde_json::from_str(&merged).unwrap();
+            let characters = value["characters"].as_array().unwrap();
+            assert!(characters.iter().all(|character| character["accountId"] == "account-a"));
+            assert_eq!(characters.iter().find(|character| character["id"] == "alt").unwrap()["name"], "Scout");
+            let accounts = value["accounts"].as_array().unwrap();
+            assert_eq!(accounts.iter().find(|account| account["id"] == "account-a").unwrap()["name"], "Expedition");
+            assert_eq!(value["deletedCharacterIds"], json!(["retired"]));
+            assert_eq!(value["activityHistory"][0]["id"], "old-reward");
+        }
     }
 
     #[test]

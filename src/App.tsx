@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type InputHTMLAttributes, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -63,14 +63,15 @@ import { ShinyModuleMark } from "./GameLogoMark";
 import ConsoleGlyph from "./ConsoleGlyph";
 import { recentConnectedDevices, type DeviceKind } from "./devicePresence";
 import { GRAVITY_EVENT_IMAGE_A, GRAVITY_EVENT_IMAGE_B, LUNAR_EVENT_IMAGE, SYMBIOSIS_EVENT_IMAGE, visionVisualImage, visionVisualTheme } from "./assets";
-import type { Activity, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointerShape, PointRoundRecord, PointRoundTrigger, RewardPhase, Settings, Vision, WhaleCounterStyle } from "./model";
+import type { AccountProfile, Activity, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointerShape, PointRoundRecord, PointRoundTrigger, RewardPhase, Settings, Vision, WhaleCounterStyle } from "./model";
 import {
   APP_VERSION,
   ANDROID_APK_URL,
   AUTHOR,
   AUTHOR_PROFILE_URL,
-  CHARACTER_LIMIT,
+  CHARACTERS_PER_ACCOUNT,
   DEFAULT_CHARACTER_ID,
+  DEFAULT_CHARACTER_NAME,
   ECHO_WAR_NAME,
   MAX_REWARD_QUANTITY,
   POINTER_SHAPES,
@@ -110,7 +111,7 @@ import {
   splitPlatformCarryover,
   validateCatalog,
 } from "./model";
-import { STORAGE_KEY, activityRecordFromAction, applyPersonalSyncPayload, exportState, hasIntentionalActionDeletions, importState, loadPersonalSyncUpdatedAt, loadState, mergePersonalSyncPayload, personalDurableHistoryCount, personalHistoryCount, personalSyncPayload, pointerSettings, recoverPersonalBackup, savePersonalSyncUpdatedAt, saveState, type PositionedOverlay } from "./storage";
+import { STORAGE_KEY, activityRecordFromAction, applyPersonalSyncPayload, exportState, hasCustomProfiles, hasIntentionalActionDeletions, importState, loadPersonalSyncUpdatedAt, loadState, mergePersonalSyncPayload, personalDurableHistoryCount, personalHistoryCount, personalSyncPayload, pointerSettings, recoverPersonalBackup, savePersonalSyncUpdatedAt, saveState, type PositionedOverlay } from "./storage";
 import { isValidLocalSyncAddress, localSyncTargetAddressSpace, splitLocalSyncAddress } from "./localSyncAddress";
 import { UI_LANGUAGES, detectUiLanguage, localeForLanguage, translate, type UiLanguage } from "./i18n";
 import AppTutorial from "./AppTutorial";
@@ -203,7 +204,7 @@ async function fetchPublicCatalog(): Promise<unknown> {
 
 const TABS: Array<{ id: TabId; es: string; en: string; icon: typeof Box }> = [
   { id: "progress", es: "Caja", en: "Crate", icon: Box },
-  { id: "characters", es: "Personajes", en: "Characters", icon: Users },
+  { id: "characters", es: "Cuentas", en: "Accounts", icon: Users },
   { id: "vision", es: "Visión", en: "Visional Wheel", icon: Eye },
   { id: "devices", es: "Dispositivos", en: "Devices", icon: Smartphone },
   { id: "history", es: "Historial", en: "History", icon: History },
@@ -222,6 +223,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.37.0", date: "13 de diciembre de 2026", title: "Cuentas con hasta 10 personajes", items: ["Los perfiles anteriores pasan a Cuentas con sus puntos, cajas y módulos en el personaje principal.", "Elige Cuenta y Personaje en Caja y Módulos. Cada personaje conserva su propio progreso."] },
   { version: "1.36.2", date: "13 de diciembre de 2026", title: "Cantidades al salir del campo y corrección a cero", items: ["Escribe cuántas recompensas reclamaste y sal del campo para sumarlas. Para jefes con fases, pulsa la fase alcanzada.", "Escribe 0 y sal del campo para poner en cero esa actividad de la ronda actual."] },
   { version: "1.36.1", date: "13 de diciembre de 2026", title: "Sumar cantidades en el contador de cada actividad", items: ["Escribe la cantidad en el campo entre − y + y pulsa el botón de suma de la actividad.", "Los puntos se añaden al intento actual. Si ya tenías 5 silos y sumas 100, el total será 105."] },
   { version: "1.36.0", date: "13 de diciembre de 2026", title: "Registrar varias recompensas y contar fallos en Módulos", items: ["En Caja, «Registrar cantidad» muestra cuántos puntos vas a sumar y guarda las recompensas juntas.", "Los módulos muestran «Intentos fallidos», con acciones para registrar un fallo, corregir el conteo o marcar Brillante."] },
@@ -790,6 +792,24 @@ const CHANGELOG = [
   },
 ];
 
+function profileNameField(profile: AccountProfile, save: (id: string, name: string) => void): InputHTMLAttributes<HTMLInputElement> {
+  return {
+    defaultValue: profile.name,
+    maxLength: 40,
+    onBlur: (event) => {
+      const input = event.currentTarget;
+      input.value = input.value.trim() || profile.name;
+      save(profile.id, input.value);
+    },
+    onKeyDown: (event) => {
+      if (event.key !== "Enter" && event.key !== "Escape") return;
+      event.preventDefault();
+      if (event.key === "Escape") event.currentTarget.value = profile.name;
+      event.currentTarget.blur();
+    },
+  };
+}
+
 function formatDate(value: string, language: UiLanguage = "es") {
   return new Intl.DateTimeFormat(localeForLanguage(language), { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
@@ -936,11 +956,18 @@ export default function App() {
   const [counterMinutes, setCounterMinutes] = useState(() => String(Math.floor(initialCycleSeconds / 60)));
   const [counterSeconds, setCounterSeconds] = useState(() => String(initialCycleSeconds % 60));
   const [manualHistoryText, setManualHistoryText] = useState("");
+  const [newAccountName, setNewAccountName] = useState("");
   const [newCharacterName, setNewCharacterName] = useState("");
-  const focusNewCharacter = useRef(false);
+  const profileFieldToFocus = useRef<"account" | "character" | undefined>(undefined);
+  const newAccountField = useCallback((input: HTMLInputElement | null) => {
+    if (input && profileFieldToFocus.current === "account") {
+      profileFieldToFocus.current = undefined;
+      input.focus();
+    }
+  }, []);
   const newCharacterField = useCallback((input: HTMLInputElement | null) => {
-    if (input && focusNewCharacter.current) {
-      focusNewCharacter.current = false;
+    if (input && profileFieldToFocus.current === "character") {
+      profileFieldToFocus.current = undefined;
       input.focus();
     }
   }, []);
@@ -957,7 +984,8 @@ export default function App() {
   const scheduledVoice = voiceSchedule(state.settings, now, state.catalog);
   const voiceScheduleJson = JSON.stringify(scheduledVoice);
   const personalSyncUpdatedAtRef = useRef(loadPersonalSyncUpdatedAt());
-  const personalSyncJson = useMemo(() => JSON.stringify(personalSyncPayload(state)), [state.actions, state.deletedActionIds, state.activityHistory, state.boxes, state.pointRounds, state.pointRoundBoundaries, state.manualBaselinePoints, state.shinyMods, state.characters, state.activeCharacterId, state.trackingMode, state.teamMemberIds, state.activeTeamSessionId]);
+  const personalSyncJson = useMemo(() => JSON.stringify(personalSyncPayload(state)), [state.actions, state.deletedActionIds, state.activityHistory, state.boxes, state.pointRounds, state.pointRoundBoundaries, state.manualBaselinePoints, state.shinyMods, state.accounts, state.characters, state.deletedCharacterIds, state.activeCharacterId, state.trackingMode, state.teamMemberIds, state.activeTeamSessionId]);
+  const hasBackupData = personalHistoryCount(state) > 0 || hasCustomProfiles(state);
   const personalSyncJsonRef = useRef(personalSyncJson);
   const localSyncInFlightRef = useRef(false);
   const liveRevisionRef = useRef(0);
@@ -982,6 +1010,9 @@ export default function App() {
   }), [state.settings.selectedVisionId, state.settings.phase, state.settings.phaseStartedAt, state.settings.waitMinutes, state.settings.activeMinutes, state.settings.transitionDelayMilliseconds, state.settings.sharedTimingUpdatedAt, state.settings.uiLanguage]);
   const target = clampNumber(state.catalog.boxTargetPoints, 1, 10_000);
   const activeCharacter = state.characters.find((character) => character.id === state.activeCharacterId) ?? state.characters[0];
+  const accountsById = useMemo(() => new Map(state.accounts.map((account) => [account.id, account])), [state.accounts]);
+  const activeAccount = accountsById.get(activeCharacter.accountId)!;
+  const accountCharacters = useMemo(() => state.characters.filter((character) => character.accountId === activeCharacter.accountId), [state.characters, activeCharacter.accountId]);
   const activeCharacterMods = useMemo(() => state.shinyMods.filter((record) => modRecordCharacterId(record) === activeCharacter.id), [activeCharacter.id, state.shinyMods]);
   const isTeamMode = state.trackingMode === "team" && state.characters.length > 1;
   const activeCharacterActions = useMemo(() => actionsForCharacter(state.actions, activeCharacter.id), [state.actions, activeCharacter.id]);
@@ -1053,6 +1084,15 @@ export default function App() {
     commitState(current => current.activeCharacterId !== id && current.characters.some((character) => character.id === id)
       ? { ...current, activeCharacterId: id }
       : current);
+  }, [commitState]);
+  const selectAccount = useCallback((id: string) => {
+    setNewCharacterName("");
+    commitState((current) => {
+      const selected = current.characters.find((character) => character.id === current.activeCharacterId);
+      if (selected?.accountId === id) return current;
+      const character = current.characters.find((candidate) => candidate.accountId === id);
+      return character ? { ...current, activeCharacterId: character.id } : current;
+    });
   }, [commitState]);
   const updatePointer = (update: (settings: PointerSettings) => PointerSettings) => {
     commitState(current => ({ ...current, settings: { ...current.settings, pointer: update(pointerSettings(current.settings.pointer)) } }));
@@ -1145,7 +1185,7 @@ export default function App() {
     }
     const value = JSON.parse(snapshot.dataJson) as unknown;
     setState((current) => {
-      if (mode === "merge" && personalHistoryCount(current) > 0 && personalHistoryCount(value) === 0 && !hasIntentionalActionDeletions(value)) return current;
+      if (mode === "merge" && personalHistoryCount(current) > 0 && personalHistoryCount(value) === 0 && !hasCustomProfiles(value) && !hasIntentionalActionDeletions(value)) return current;
       const synchronized = mode === "replace"
         ? applyPersonalSyncPayload(current, value)
         : mergePersonalSyncPayload(current, value, true);
@@ -1570,14 +1610,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isTauri() || !nativeBackupReady || personalHistoryCount(JSON.parse(personalSyncJson)) === 0) return;
+    if (!isTauri() || !nativeBackupReady || !hasBackupData) return;
     if (!IS_ANDROID) void invoke("cache_desktop_progress", { dataJson: personalSyncJson }).catch(() => undefined);
     const timer = window.setTimeout(() => {
       if (closeInFlightRef.current) return;
       void invoke("save_native_personal_backup", { dataJson: personalSyncJson }).catch(() => undefined);
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [nativeBackupReady, personalSyncJson]);
+  }, [hasBackupData, nativeBackupReady, personalSyncJson]);
 
   useEffect(() => {
     if (!IS_WEB) return;
@@ -1604,10 +1644,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!IS_WEB || !webBackupReady || personalHistoryCount(JSON.parse(personalSyncJson)) === 0) return;
+    if (!IS_WEB || !webBackupReady || !hasBackupData) return;
     const timer = window.setTimeout(() => void saveWebPersonalBackup(personalSyncJson).catch(() => undefined), 300);
     return () => window.clearTimeout(timer);
-  }, [personalSyncJson, webBackupReady]);
+  }, [hasBackupData, personalSyncJson, webBackupReady]);
 
   useEffect(() => {
     const receiveOverlayChange = () => setState((current) => ({ ...current, settings: { ...current.settings, overlayEnabled: false } }));
@@ -1916,11 +1956,38 @@ export default function App() {
     window.setTimeout(() => setToast(""), 3000);
   };
 
+  const addAccount = () => {
+    const name = newAccountName.trim().slice(0, 40);
+    if (!name) return;
+    const createdAt = new Date().toISOString();
+    const account: AccountProfile = { id: createId("account"), name, createdAt };
+    const character: CharacterProfile = { id: createId("character"), accountId: account.id, name: DEFAULT_CHARACTER_NAME, createdAt };
+    commitState((current) => ({
+      ...current,
+      accounts: [...current.accounts, account],
+      characters: [...current.characters, character],
+      activeCharacterId: character.id,
+      teamMemberIds: [...current.teamMemberIds, character.id],
+    }));
+    setNewAccountName("");
+    setNewCharacterName("");
+  };
+
+  const renameAccount = (accountId: string, name: string) => {
+    const nameUpdatedAt = new Date().toISOString();
+    commitState((current) => current.accounts.some((account) => account.id === accountId && account.name !== name) ? {
+      ...current,
+      accounts: current.accounts.map((account) => account.id === accountId ? { ...account, name, nameUpdatedAt } : account),
+    } : current);
+  };
+
   const addCharacter = () => {
     const name = newCharacterName.trim().slice(0, 40);
-    if (!name || state.characters.length >= CHARACTER_LIMIT) return;
-    const character: CharacterProfile = { id: createId("character"), name, createdAt: new Date().toISOString() };
-    commitState((current) => current.characters.length < CHARACTER_LIMIT ? {
+    if (!name) return;
+    const accountId = activeAccount.id;
+    const character: CharacterProfile = { id: createId("character"), accountId, name, createdAt: new Date().toISOString() };
+    commitState((current) => current.accounts.some((account) => account.id === accountId)
+      && current.characters.filter((item) => item.accountId === accountId).length < CHARACTERS_PER_ACCOUNT ? {
       ...current,
       characters: [...current.characters, character],
       activeCharacterId: character.id,
@@ -1930,26 +1997,31 @@ export default function App() {
   };
 
   const renameCharacter = (characterId: string, name: string) => {
-    const cleanName = name.trim().slice(0, 40);
-    if (!cleanName) return;
-    commitState((current) => current.characters.some((character) => character.id === characterId && character.name !== cleanName) ? {
+    const nameUpdatedAt = new Date().toISOString();
+    commitState((current) => current.characters.some((character) => character.id === characterId && character.name !== name) ? {
       ...current,
-      characters: current.characters.map((character) => character.id === characterId ? { ...character, name: cleanName } : character),
-      boxes: current.boxes.map((box) => box.characterId === characterId ? { ...box, characterName: cleanName } : box),
+      characters: current.characters.map((character) => character.id === characterId ? { ...character, name, nameUpdatedAt } : character),
+      boxes: current.boxes.map((box) => box.characterId === characterId ? { ...box, characterName: name } : box),
     } : current);
   };
 
   const removeCharacter = (characterId: string) => {
     const character = state.characters.find((item) => item.id === characterId);
-    if (!character || state.characters.length <= 1 || !window.confirm(`¿Eliminar a ${character.name}? Su historial de cajas se conservará, pero se quitará su intento actual.`)) return;
+    if (!character || state.characters.length <= 1) return;
+    const onlyInAccount = accountCharacters.length === 1;
+    const message = tx(`¿Eliminar a ${character.name}? Se quitará su intento actual y se conservará su historial de cajas.`, `Delete ${character.name}? Its current attempt will be removed and its crate history will be kept.`);
+    if (!window.confirm(onlyInAccount ? `${message} ${tx("También se quitará la cuenta vacía.", "The empty account will also be removed.")}` : message)) return;
     commitState((current) => {
       if (current.characters.length <= 1 || !current.characters.some((item) => item.id === characterId)) return current;
       const characters = current.characters.filter((item) => item.id !== characterId);
+      const sibling = characters.find((item) => item.accountId === character.accountId);
       return {
         ...current,
+        accounts: sibling ? current.accounts : current.accounts.filter((account) => account.id !== character.accountId),
         characters,
+        deletedCharacterIds: [...current.deletedCharacterIds, characterId],
         actions: detachCharacterFromActions(current.actions, characterId),
-        activeCharacterId: current.activeCharacterId === characterId ? characters[0].id : current.activeCharacterId,
+        activeCharacterId: current.activeCharacterId === characterId ? (sibling ?? characters[0]).id : current.activeCharacterId,
         teamMemberIds: current.teamMemberIds.filter((id) => id !== characterId),
         trackingMode: characters.length > 1 ? current.trackingMode : "solo",
       };
@@ -2158,7 +2230,21 @@ export default function App() {
     }
   };
 
-  const characterPicker = <CharacterSelector characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectCharacter} />;
+  const openProfileForm = (field: "account" | "character") => {
+    profileFieldToFocus.current = field;
+    setTab("characters");
+  };
+  const characterPicker = <CharacterSelector
+    accounts={state.accounts}
+    accountId={activeAccount.id}
+    characters={accountCharacters}
+    characterId={activeCharacter.id}
+    language={language}
+    onSelectAccount={selectAccount}
+    onSelectCharacter={selectCharacter}
+    onCreateAccount={tab === "characters" ? undefined : () => openProfileForm("account")}
+    onCreateCharacter={tab === "characters" || accountCharacters.length >= CHARACTERS_PER_ACCOUNT ? undefined : () => openProfileForm("character")}
+  />;
   const trackingModes = state.characters.length > 1 && <div className="tracking-mode-switch" role="group" aria-label={tx("Modo de registro", "Tracking mode")}>
     <button type="button" aria-pressed={!isTeamMode} className={!isTeamMode ? "selected" : ""} onClick={() => setTrackingMode("solo")}><UserRound size={16} /> {tx("Solitario", "Solo")}</button>
     <button type="button" aria-pressed={isTeamMode} className={isTeamMode ? "selected team" : ""} onClick={() => setTrackingMode("team")}><Users size={16} /> {tx("Equipo", "Team")}</button>
@@ -2169,7 +2255,7 @@ export default function App() {
         const selected = state.teamMemberIds.includes(character.id);
         return <button type="button" key={character.id} aria-pressed={selected} className={selected ? "selected" : ""} onClick={() => toggleTeamMember(character.id)}>
           <span className="character-avatar"><UserRound size={17} /></span>
-          <span className="character-progress-copy"><strong>{character.name}</strong><small>{points} {tx("puntos", "points")} · {chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((points / target) * 100))}%` }} /></span></span>
+          <span className="character-progress-copy"><strong>{character.name}</strong><small>{accountsById.get(character.accountId)?.name} · {points} {tx("puntos", "points")} · {chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((points / target) * 100))}%` }} /></span></span>
           <span className={`team-member-check ${selected ? "selected" : ""}`}>{selected ? <Check size={14} /> : <Plus size={14} />}</span>
         </button>;
       })}
@@ -2269,10 +2355,7 @@ export default function App() {
               <article className="progress-hero panel">
                 <div className="hero-copy">
                   <div className="points-character-controls">
-                    <CharacterSelector characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectCharacter} label={tx("Cambiar personaje", "Switch character")} onCreateCharacter={state.characters.length < CHARACTER_LIMIT ? () => {
-                      focusNewCharacter.current = true;
-                      setTab("characters");
-                    } : undefined} />
+                    {characterPicker}
                     {trackingModes}
                   </div>
                   <span className="eyebrow"><Sparkles size={14} /> {isTeamMode ? tx("CONTEO DE EQUIPO", "TEAM COUNT") : tx("INTENTO ACTUAL", "CURRENT ATTEMPT")}</span>
@@ -2421,30 +2504,35 @@ export default function App() {
         {tab === "characters" && (
           <section className="page characters-page">
             <article className="character-manager panel">
-              <div className="panel-title"><h2>{tx("Perfiles de juego", "Game profiles")}</h2><span className="character-limit">{state.characters.length} / {CHARACTER_LIMIT}</span></div>
+              <div className="panel-title"><h2>{tx("Cuentas de juego", "Game accounts")}</h2></div>
+              {characterPicker}
               <div className="character-profile-tools">
-                {characterPicker}
+                <label>{tx("Nombre de la cuenta", "Account name")}
+                  <input key={`${activeAccount.id}:${activeAccount.name}`} {...profileNameField(activeAccount, renameAccount)} />
+                </label>
+                <form className="character-add" onSubmit={(event) => { event.preventDefault(); addAccount(); }}>
+                  <label>{tx("Nueva cuenta", "New account")}<input ref={newAccountField} value={newAccountName} maxLength={40} onChange={(event) => setNewAccountName(event.target.value)} /></label>
+                  <button type="submit" className="primary" disabled={!newAccountName.trim()}><Plus size={17} /> {tx("Añadir cuenta", "Add account")}</button>
+                </form>
+              </div>
+              <div className="character-account-roster">
+                <div className="panel-title">
+                  <h3>{tx("Personajes", "Characters")}</h3>
+                  <span className="character-limit" aria-label={tx("Personajes en esta cuenta", "Characters on this account")}>{accountCharacters.length} / {CHARACTERS_PER_ACCOUNT}</span>
+                </div>
                 <form className="character-add" onSubmit={(event) => { event.preventDefault(); addCharacter(); }}>
-                  <label>{tx("Nuevo personaje", "New character")}<input ref={newCharacterField} value={newCharacterName} maxLength={40} placeholder={tx("Nombre dentro del juego", "In-game name")} onChange={(event) => setNewCharacterName(event.target.value)} /></label>
-                  <button type="submit" className="primary" disabled={!newCharacterName.trim() || state.characters.length >= CHARACTER_LIMIT}><UserPlus size={17} /> {tx("Crear", "Create")}</button>
+                  <label>{tx("Nuevo personaje", "New character")}<input ref={newCharacterField} value={newCharacterName} maxLength={40} disabled={accountCharacters.length >= CHARACTERS_PER_ACCOUNT} placeholder={tx("Nombre dentro del juego", "In-game name")} onChange={(event) => setNewCharacterName(event.target.value)} /></label>
+                  <button type="submit" className="primary" disabled={!newCharacterName.trim() || accountCharacters.length >= CHARACTERS_PER_ACCOUNT}><UserPlus size={17} /> {tx("Añadir personaje", "Add character")}</button>
                 </form>
               </div>
               <div className="character-manager-list">
-                {characterSummaries.map(({ character, points, chance }, index) => (
+                {characterSummaries.filter(({ character }) => character.accountId === activeAccount.id).map(({ character, points, chance }) => (
                   <div className="character-manager-row" key={character.id} aria-current={character.id === activeCharacter.id ? "true" : undefined}>
                     <span className="character-avatar"><UserRound size={18} /></span>
-                    <label>{tx("Nombre", "Name")}<input key={character.name} defaultValue={character.name} maxLength={40} aria-label={`${tx("Nombre de", "Name of")} ${character.name}`} onBlur={(event) => {
-                      const input = event.currentTarget;
-                      input.value = input.value.trim() || character.name;
-                      renameCharacter(character.id, input.value);
-                    }} onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== "Escape") return;
-                      event.preventDefault();
-                      if (event.key === "Escape") event.currentTarget.value = character.name;
-                      event.currentTarget.blur();
-                    }} /></label>
+                    <label>{tx("Nombre del personaje", "Character name")}
+                      <input key={character.name} {...profileNameField(character, renameCharacter)} aria-label={`${tx("Nombre de", "Name of")} ${character.name}`} />
+                    </label>
                     <span className="character-manager-stats"><strong>{points} {tx("puntos", "points")}</strong><small>{chance.toFixed(1)}% {tx("estimado", "estimated")}</small></span>
-                    {index === 0 && <span className="main-character-badge">{tx("PRINCIPAL", "MAIN")}</span>}
                     <button type="button" className="character-delete" disabled={state.characters.length <= 1} aria-label={`${tx("Eliminar", "Delete")} ${character.name}`} onClick={() => removeCharacter(character.id)}><Trash2 size={16} /></button>
                   </div>
                 ))}
@@ -2478,15 +2566,18 @@ export default function App() {
             <div className="panel-title history-title"><div><span className="eyebrow">{tx("CAJAS SACADAS", "DROPPED CRATES")}</span><h2>{tx("Historial con fecha y hora", "Dated history")}</h2></div><button type="button" className="secondary compact" onClick={() => exportState(state)}><Download size={16} /> {tx("Exportar", "Export")}</button></div>
             {state.boxes.length === 0 ? <div className="empty-card history-empty"><History size={32} /><strong>{tx("Todavía no hay cajas registradas", "No crates recorded yet")}</strong><span>{tx("Cuando pulses “¡Salió la caja!”, aparecerá aquí con todos los datos del intento.", "When you press ‘The crate dropped!’, it will appear here with all attempt details.")}</span></div> : (
               <div className="history-list">
-                {state.boxes.map((box, index) => (
-                  <CrateHistoryCard key={box.id} box={box} number={state.boxes.length - index} characterName={box.characterName ?? state.characters.find((character) => character.id === (box.characterId ?? DEFAULT_CHARACTER_ID))?.name ?? tx("Personaje principal", "Main character")} formattedDate={formatDate(box.occurredAt, language)} pointsText={pointsLabel(box.points, language)} tx={tx} />
-                ))}
+                {state.boxes.map((box, index) => {
+                  const character = state.characters.find((item) => item.id === (box.characterId ?? DEFAULT_CHARACTER_ID));
+                  const account = character && accountsById.get(character.accountId);
+                  const characterName = account && character ? `${account.name} · ${character.name}` : box.characterName ?? tx("Personaje principal", "Main character");
+                  return <CrateHistoryCard key={box.id} box={box} number={state.boxes.length - index} characterName={characterName} formattedDate={formatDate(box.occurredAt, language)} pointsText={pointsLabel(box.points, language)} tx={tx} />;
+                })}
               </div>
             )}
           </section>
         )}
 
-        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeCharacterMods} characters={state.characters} characterId={activeCharacter.id} language={language} onSelectCharacter={selectCharacter} onChange={updateModRecords} /> : (
+        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeCharacterMods} profilePicker={characterPicker} characterId={activeCharacter.id} language={language} onChange={updateModRecords} /> : (
           <section className="page shiny-page"><div className="empty-card shiny-catalog-loading"><RefreshCw size={28} /><strong>{shinyCatalogError || tx("Cargando la colección de módulos…", "Loading the mod collection…")}</strong>{shinyCatalogError && <button type="button" className="secondary compact" onClick={() => { setShinyCatalogError(""); setShinyCatalogAttempt(current => current + 1); }}>{tx("Reintentar", "Retry")}</button>}</div></section>
         ))}
 

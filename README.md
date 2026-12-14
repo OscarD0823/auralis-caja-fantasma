@@ -16,13 +16,13 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.36.2 · Suma automática y corrección a cero.** Escribe una cantidad en el contador de la actividad y sal del campo para sumarla. Escribe 0 para poner en cero ese registro de la ronda. [Qué cambió](docs/versiones/NOTAS-VERSION-1.36.2.md) · [Historial de versiones](docs/versiones/).
+**1.37.0 · Hasta 10 personajes por cuenta.** Los perfiles anteriores son cuentas. Elige la cuenta y el personaje en Caja y Módulos para ver su progreso. [Qué cambió](docs/versiones/NOTAS-VERSION-1.37.0.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 
 1. En **Caja**, pulsa **+** al reclamar una recompensa. **−** corrige un registro de la ronda actual. Los puntos se calculan automáticamente.
 2. Usa **Guardar ronda** para archivar el parcial y conservar el total del intento. Al obtener la caja, pulsa **¡Salió la caja!**.
-3. En **Personajes**, crea tus perfiles o selecciona un equipo. En **Módulos**, busca la pieza y la variante, anota su nivel y marca Shiny cuando lo consigas.
+3. En **Cuentas**, crea tus cuentas y añade hasta 10 personajes a cada una. En **Módulos**, elige el personaje, busca la pieza y la variante y registra su nivel.
 
 No necesitas iniciar sesión. Pulsa **Tutorial** en la cabecera para recorrer las funciones. El inicio de sesión en GitHub es solo para el editor del propietario.
 

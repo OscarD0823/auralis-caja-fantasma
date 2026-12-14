@@ -1,20 +1,23 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { Gem, Minus, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import type { ShinyModRecord } from "./model";
 import { createId } from "./model";
-import CharacterSelector, { type CharacterSelectorProps } from "./CharacterSelector";
+import type { UiLanguage } from "./i18n";
 import type { ShinyModCatalogItem } from "./shinyModsCatalog";
 import { adjustModAttempts, catalogModRecordId, mergeModProgress, modLevel, setModProgress, type ModProgressValue } from "./modProgress";
 import "./modCollection.css";
 
 type CatalogModule = typeof import("./shinyModsCatalog");
-type Props = CharacterSelectorProps & {
+type Props = {
   catalog: CatalogModule;
   records: ShinyModRecord[];
+  characterId: string;
+  language: UiLanguage;
+  profilePicker: ReactNode;
   onChange: (update: (records: ShinyModRecord[]) => ShinyModRecord[]) => void;
 };
 
-function ModCollection({ catalog, records, characters, characterId, language, onSelectCharacter, onChange }: Props) {
+function ModCollection({ catalog, records, characterId, language, profilePicker, onChange }: Props) {
   const en = language !== "es";
   const tx = (es: string, english: string) => en ? english : es;
   const [piece, setPiece] = useState("weapon");
@@ -76,7 +79,7 @@ function ModCollection({ catalog, records, characters, characterId, language, on
 
   return <section className="page mod-collection-page">
     <div className="mod-collection-summary panel">
-      <CharacterSelector characters={characters} characterId={characterId} language={language} onSelectCharacter={onSelectCharacter} />
+      {profilePicker}
       <div className="mod-collection-stats"><span><strong>{owned.length}<small> / {items.length}</small></strong>{tx("Con nivel registrado", "With a recorded level")}</span><span><strong>{ready.length}</strong>{tx("En nivel 17", "At level 17")}</span><span><strong>{shiny.length}</strong>Shiny</span></div>
     </div>
 

@@ -1,6 +1,6 @@
 import defaultCatalog from "../catalog/visions.json" with { type: "json" };
-import type { ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
-import { CHARACTER_LIMIT, DEFAULT_CHARACTER_ID, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
+import type { AccountProfile, ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
+import { DEFAULT_ACCOUNT_NAME, DEFAULT_CHARACTER_ID, DEFAULT_CHARACTER_NAME, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, detachCharacterFromActions, legacyAccountId, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
 import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
 
@@ -37,6 +37,14 @@ export function personalHistoryCount(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return 0;
   const record = value as Record<string, unknown>;
   return PERSONAL_HISTORY_ARRAY_FIELDS.reduce((sum, field) => sum + (Array.isArray(record[field]) ? record[field].length : 0), 0);
+}
+
+export function hasCustomProfiles(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const { accounts, characters, deletedCharacterIds } = value as Partial<PersistedState>;
+  return (Array.isArray(deletedCharacterIds) && deletedCharacterIds.length > 0)
+    || (Array.isArray(accounts) && accounts.some((account) => account && (account.id !== legacyAccountId(DEFAULT_CHARACTER_ID) || account.name !== DEFAULT_ACCOUNT_NAME || account.nameUpdatedAt)))
+    || (Array.isArray(characters) && characters.some((character) => character && (character.id !== DEFAULT_CHARACTER_ID || character.name !== DEFAULT_CHARACTER_NAME || character.nameUpdatedAt)));
 }
 
 export function personalDurableHistoryCount(value: unknown) {
@@ -94,7 +102,7 @@ function sanitizeShinyMods(value: unknown, characters: CharacterProfile[]): Shin
       createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : new Date().toISOString(),
       obtainedAt: typeof candidate.obtainedAt === "string" ? candidate.obtainedAt : undefined,
     }];
-  }).slice(0, 20_000);
+  });
 }
 
 function sanitizeActivityHistory(value: unknown): ActivityHistoryRecord[] {
@@ -117,7 +125,7 @@ function sanitizeActivityHistory(value: unknown): ActivityHistoryRecord[] {
   }).slice(-100_000);
 }
 
-function sanitizeDeletedActionIds(value: unknown): string[] {
+function sanitizeDeletedIds(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.flatMap((entry) => {
     if (typeof entry !== "string") return [];
@@ -164,19 +172,26 @@ function legacyActivityHistory(actions: PointAction[], boxes: BoxRecord[], catal
   return sanitizeActivityHistory(records);
 }
 
-function sanitizeCharacters(value: unknown, fallback: CharacterProfile[]) {
-  if (!Array.isArray(value)) return fallback;
+function sanitizeProfiles(value: unknown): Array<AccountProfile & { accountId?: string }> {
+  if (!Array.isArray(value)) return [];
   const usedIds = new Set<string>();
-  const characters = value.flatMap((entry) => {
+  return value.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
     const candidate = entry as Partial<CharacterProfile>;
     const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
     const name = typeof candidate.name === "string" ? candidate.name.trim().slice(0, 40) : "";
     if (!id || !name || usedIds.has(id)) return [];
     usedIds.add(id);
-    return [{ id, name, createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : new Date().toISOString() }];
-  }).slice(0, CHARACTER_LIMIT);
-  return characters.length > 0 ? characters : fallback;
+    const accountId = typeof candidate.accountId === "string" ? candidate.accountId.trim() : "";
+    const nameUpdatedAt = typeof candidate.nameUpdatedAt === "string" ? Date.parse(candidate.nameUpdatedAt) : NaN;
+    return [{
+      id,
+      name,
+      createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : PERSONAL_SYNC_INITIAL_DATE,
+      ...(accountId ? { accountId } : {}),
+      ...(Number.isFinite(nameUpdatedAt) ? { nameUpdatedAt: new Date(nameUpdatedAt).toISOString() } : {}),
+    }];
+  });
 }
 
 function sanitizePointRounds(value: unknown): PointRoundRecord[] {
@@ -203,7 +218,7 @@ function sanitizePointRounds(value: unknown): PointRoundRecord[] {
       characterId: typeof candidate.characterId === "string" ? candidate.characterId : undefined,
       characterName: typeof candidate.characterName === "string" ? candidate.characterName.slice(0, 40) : undefined,
       teamSessionId: typeof candidate.teamSessionId === "string" ? candidate.teamSessionId : undefined,
-      characterIds: Array.isArray(candidate.characterIds) ? candidate.characterIds.filter((id): id is string => typeof id === "string").slice(0, 12) : undefined,
+      characterIds: Array.isArray(candidate.characterIds) ? candidate.characterIds.filter((id): id is string => typeof id === "string") : undefined,
       breakdown: Array.isArray(candidate.breakdown) ? candidate.breakdown.flatMap((item) => {
         if (!item || typeof item !== "object") return [];
         const detail = item as { name?: unknown; count?: unknown; points?: unknown };
@@ -225,18 +240,38 @@ function sanitizePointRoundBoundaries(value: unknown) {
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).flatMap(([key, boundary]) => {
     if (!key.slice(0, 80) || typeof boundary !== "string" || !Number.isFinite(Date.parse(boundary))) return [];
     return [[key.slice(0, 80), boundary]];
-  }).slice(0, 100));
+  }));
 }
 
 function characterState(parsed: Partial<PersistedState>, fallback: PersistedState) {
-  const characters = sanitizeCharacters(parsed.characters, fallback.characters);
+  const storedAccounts = new Map(sanitizeProfiles(parsed.accounts).map((account) => [account.id, account]));
+  const migratedAccounts = new Map<string, AccountProfile>();
+  const deletedIds = new Set(sanitizeDeletedIds(parsed.deletedCharacterIds));
+  const storedCharacters = sanitizeProfiles(parsed.characters).filter((character) => !deletedIds.has(character.id));
+  const characters = storedCharacters.length ? storedCharacters.map((character): CharacterProfile => {
+    const accountId = character.accountId ?? legacyAccountId(character.id);
+    if (!storedAccounts.has(accountId) && !migratedAccounts.has(accountId)) {
+      migratedAccounts.set(accountId, {
+        id: accountId,
+        name: character.id === DEFAULT_CHARACTER_ID && character.name === DEFAULT_CHARACTER_NAME ? DEFAULT_ACCOUNT_NAME : character.name,
+        createdAt: character.createdAt,
+      });
+    }
+    return { ...character, accountId, name: character.accountId ? character.name : DEFAULT_CHARACTER_NAME };
+  }) : fallback.characters;
+  const activeAccountIds = new Set(characters.map((character) => character.accountId));
+  const accounts = storedCharacters.length
+    ? [...storedAccounts.values(), ...migratedAccounts.values()].filter((account) => activeAccountIds.has(account.id))
+    : fallback.accounts;
   const characterIds = new Set(characters.map((character) => character.id));
   const activeCharacterId = typeof parsed.activeCharacterId === "string" && characterIds.has(parsed.activeCharacterId) ? parsed.activeCharacterId : characters[0].id;
   const teamMemberIds = Array.isArray(parsed.teamMemberIds)
     ? [...new Set(parsed.teamMemberIds.filter((id): id is string => typeof id === "string" && characterIds.has(id)))]
     : characters.map((character) => character.id);
   return {
+    accounts,
     characters,
+    deletedCharacterIds: [...deletedIds].filter((id) => !characterIds.has(id)),
     activeCharacterId,
     teamMemberIds,
     trackingMode: "solo" as const,
@@ -353,10 +388,11 @@ export function loadState(): PersistedState {
     settings.phoneSyncCode = typeof settings.phoneSyncCode === "string" && /^\d{6}$/.test(settings.phoneSyncCode) ? settings.phoneSyncCode : "";
     settings.transitionDelayMilliseconds = resolveTransitionDelayMilliseconds(parsed.settings, fresh.settings.transitionDelayMilliseconds);
     const characters = characterState(parsed, fresh);
-    const deletedActionIds = mustClearPreviousRecords ? [] : sanitizeDeletedActionIds(parsed.deletedActionIds);
+    const deletedActionIds = mustClearPreviousRecords ? [] : sanitizeDeletedIds(parsed.deletedActionIds);
     const deletedActionIdSet = new Set(deletedActionIds);
-    const actions = (mustClearPreviousRecords ? [] : Array.isArray(parsed.actions) ? parsed.actions : [])
+    const validActions = (mustClearPreviousRecords ? [] : Array.isArray(parsed.actions) ? parsed.actions : [])
       .filter((action) => !deletedActionIdSet.has(action.id));
+    const actions = characters.deletedCharacterIds.reduce((records, id) => detachCharacterFromActions(records, id), validActions);
     const boxes = mustClearBoxHistory ? [] : Array.isArray(parsed.boxes) ? parsed.boxes : [];
     const loadedState: PersistedState = {
       ...fresh,
@@ -394,7 +430,7 @@ export function saveState(state: PersistedState) {
     const backupCount = personalDurableHistoryCount(backup);
     if (previousText && previousCount > nextCount && previousCount >= backupCount) {
       localStorage.setItem(SAFETY_BACKUP_KEY, previousText);
-    } else if (nextCount > 0 && nextCount >= backupCount) {
+    } else if ((nextCount > 0 || hasCustomProfiles(state)) && nextCount >= backupCount) {
       localStorage.setItem(SAFETY_BACKUP_KEY, nextText);
     }
   } catch {
@@ -447,12 +483,13 @@ export function importState(text: string): PersistedState {
   const fresh = initialState();
   const characters = characterState(parsed, fresh);
   const catalog = parsed.catalog as Catalog;
-  const deletedActionIds = sanitizeDeletedActionIds(parsed.deletedActionIds);
+  const deletedActionIds = sanitizeDeletedIds(parsed.deletedActionIds);
   const deletedActionIdSet = new Set(deletedActionIds);
+  const validActions = parsed.actions.filter((action) => !deletedActionIdSet.has(action.id));
   return {
     ...fresh,
     ...parsed,
-    actions: removeBoxCompletedActions(parsed.actions.filter((action) => !deletedActionIdSet.has(action.id)), parsed.boxes),
+    actions: removeBoxCompletedActions(characters.deletedCharacterIds.reduce((records, id) => detachCharacterFromActions(records, id), validActions), parsed.boxes),
     deletedActionIds,
     activityHistory: (Array.isArray(parsed.activityHistory) ? sanitizeActivityHistory(parsed.activityHistory) : legacyActivityHistory(parsed.actions, parsed.boxes, catalog))
       .filter((record) => !deletedActionIdSet.has(record.id)),
@@ -501,7 +538,9 @@ type PersonalState = Pick<PersistedState,
   | "pointRoundBoundaries"
   | "manualBaselinePoints"
   | "shinyMods"
+  | "accounts"
   | "characters"
+  | "deletedCharacterIds"
   | "activeCharacterId"
   | "trackingMode"
   | "teamMemberIds"
@@ -521,7 +560,9 @@ function personalState(state: PersistedState): PersonalState {
     pointRoundBoundaries: state.pointRoundBoundaries,
     manualBaselinePoints: state.manualBaselinePoints,
     shinyMods: state.shinyMods,
+    accounts: state.accounts,
     characters: state.characters,
+    deletedCharacterIds: state.deletedCharacterIds,
     activeCharacterId: state.activeCharacterId,
     trackingMode: state.trackingMode,
     teamMemberIds: state.teamMemberIds,
@@ -543,9 +584,24 @@ export function personalSyncPayload(state: PersistedState): PersonalSyncPayload 
 export function applyPersonalSyncPayload(current: PersistedState, value: unknown): PersistedState {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("El PC devolvió datos personales inválidos.");
   const { shinyMods, characterMods, ...personal } = { ...personalSyncPayload(current), ...(value as Partial<PersonalSyncPayload>) };
+  const accounts = new Map(mergeRecordsById(current.accounts, sanitizeProfiles(personal.accounts), mergeAccountNames).map((account) => [account.id, account]));
+  const knownCharacters = new Map(current.characters.map((character) => [character.id, character]));
+  const characters = sanitizeProfiles(personal.characters).map((received) => {
+    const known = knownCharacters.get(received.id);
+    if (received.accountId) return known ? mergeCharacterProfiles(known, { ...received, accountId: received.accountId }) : received;
+    if (!known) return received;
+    // Older devices may send the same ID without its account. Keep the current grouping.
+    const account = accounts.get(known.accountId);
+    if (known.id === DEFAULT_CHARACTER_ID && account?.id === legacyAccountId(known.id) && received.name !== DEFAULT_CHARACTER_NAME) {
+      accounts.set(account.id, mergeAccountNames(account, { ...account, name: received.name, nameUpdatedAt: undefined }));
+    }
+    return known;
+  });
   const imported = importState(JSON.stringify({
     ...current,
     ...personal,
+    accounts: [...accounts.values()],
+    characters,
     shinyMods: [...(Array.isArray(characterMods) ? characterMods : []), ...(Array.isArray(shinyMods) ? shinyMods : [])],
     schemaVersion: 1,
     catalog: current.catalog,
@@ -556,6 +612,25 @@ export function applyPersonalSyncPayload(current: PersistedState, value: unknown
     ...personalState(imported),
     shinyMods: mergeRecordsById([], imported.shinyMods, mergeModProgress),
   };
+}
+
+function profileNameIsNewer(existing: AccountProfile, candidate: AccountProfile) {
+  return (candidate.nameUpdatedAt ?? "") > (existing.nameUpdatedAt ?? "");
+}
+
+function mergeAccountNames(existing: AccountProfile, candidate: AccountProfile) {
+  if (!existing.nameUpdatedAt && !candidate.nameUpdatedAt && existing.id === legacyAccountId(DEFAULT_CHARACTER_ID)) {
+    return existing.name === DEFAULT_ACCOUNT_NAME ? candidate : existing;
+  }
+  return profileNameIsNewer(existing, candidate) ? candidate : existing;
+}
+
+function mergeCharacterProfiles(existing: CharacterProfile, candidate: CharacterProfile) {
+  if (existing.accountId !== candidate.accountId) {
+    // A device that never received the grouping may have migrated this ID on its own.
+    return existing.accountId === legacyAccountId(existing.id) ? candidate : existing;
+  }
+  return profileNameIsNewer(existing, candidate) ? candidate : existing;
 }
 
 function mergeRecordsById<T extends { id: string }>(current: T[], incoming: T[], merge?: (existing: T, candidate: T) => T) {
@@ -601,12 +676,13 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
   const currentDominates = currentContainsIncoming && !incomingContainsCurrent;
   const incomingDominates = incomingContainsCurrent && !currentContainsIncoming;
   const useIncomingContext = incomingDominates || (!currentDominates && !incomingDominates && preferIncomingOnEqual);
-  const deletedActionIds = sanitizeDeletedActionIds([
+  const deletedActionIds = sanitizeDeletedIds([
     ...currentPayload.deletedActionIds,
     ...incomingPayload.deletedActionIds,
   ]);
   const deletedActionIdSet = new Set(deletedActionIds);
   const candidateActions = currentDominates
+    || (personalHistoryCount(value) === 0 && !hasIntentionalActionDeletions(value))
     ? currentPayload.actions
     : incomingDominates || (currentContainsIncoming && preferIncomingOnEqual)
       ? incomingPayload.actions
@@ -617,12 +693,25 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
     const candidateIds = Array.isArray(candidate.actionIds) ? candidate.actionIds : [];
     return { ...existing, actionIds: [...new Set([...existingIds, ...candidateIds].filter((id) => typeof id === "string"))] };
   });
-  const actions = removeBoxCompletedActions(candidateActions.filter((action) => !deletedActionIdSet.has(action.id)), boxes);
+  const deletedCharacters = new Set(sanitizeDeletedIds([...currentPayload.deletedCharacterIds, ...incomingPayload.deletedCharacterIds]));
+  const mergedCharacters = mergeRecordsById(currentPayload.characters, incomingPayload.characters, mergeCharacterProfiles);
+  const characters = mergedCharacters.filter((character) => !deletedCharacters.has(character.id));
+  if (characters.length === 0) {
+    // Concurrent deletions can leave both devices with a different last profile.
+    const survivor = mergedCharacters.reduce((first, character) => first.id < character.id ? first : character);
+    deletedCharacters.delete(survivor.id);
+    characters.push(survivor);
+  }
+  const activeCharacterIds = new Set(characters.map((character) => character.id));
+  const activeCharacterId = useIncomingContext ? incomingPayload.activeCharacterId : currentPayload.activeCharacterId;
+  const validActions = candidateActions.filter((action) => !deletedActionIdSet.has(action.id));
+  const actions = removeBoxCompletedActions([...deletedCharacters].reduce((records, id) => detachCharacterFromActions(records, id), validActions), boxes);
   const boundaries = { ...currentPayload.pointRoundBoundaries };
   for (const [key, candidate] of Object.entries(incomingPayload.pointRoundBoundaries)) {
     if (!boundaries[key] || candidate > boundaries[key]) boundaries[key] = candidate;
   }
   const shinyMods = mergeRecordsById(currentPayload.shinyMods, incomingPayload.shinyMods, mergeModProgress);
+  const accountIds = new Set(characters.map((character) => character.accountId));
   return {
     ...current,
     actions,
@@ -636,10 +725,12 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
       ? incomingPayload.manualBaselinePoints
       : currentPayload.manualBaselinePoints,
     shinyMods,
-    characters: mergeRecordsById(currentPayload.characters, incomingPayload.characters, (existing, candidate) => useIncomingContext ? candidate : existing),
-    activeCharacterId: useIncomingContext ? incomingPayload.activeCharacterId : currentPayload.activeCharacterId,
+    accounts: mergeRecordsById(currentPayload.accounts, incomingPayload.accounts, mergeAccountNames).filter((account) => accountIds.has(account.id)),
+    characters,
+    deletedCharacterIds: [...deletedCharacters],
+    activeCharacterId: activeCharacterIds.has(activeCharacterId) ? activeCharacterId : characters[0].id,
     trackingMode: useIncomingContext ? incomingPayload.trackingMode : currentPayload.trackingMode,
-    teamMemberIds: [...new Set([...currentPayload.teamMemberIds, ...incomingPayload.teamMemberIds])],
+    teamMemberIds: [...new Set([...currentPayload.teamMemberIds, ...incomingPayload.teamMemberIds])].filter((id) => activeCharacterIds.has(id)),
     activeTeamSessionId: useIncomingContext ? incomingPayload.activeTeamSessionId : currentPayload.activeTeamSessionId,
   };
 }
