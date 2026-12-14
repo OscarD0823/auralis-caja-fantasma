@@ -11,13 +11,13 @@ type CatalogModule = typeof import("./shinyModsCatalog");
 type Props = {
   catalog: CatalogModule;
   records: ShinyModRecord[];
-  characterId: string;
+  accountKey: string;
   language: UiLanguage;
   profilePicker: ReactNode;
   onChange: (update: (records: ShinyModRecord[]) => ShinyModRecord[]) => void;
 };
 
-function ModCollection({ catalog, records, characterId, language, profilePicker, onChange }: Props) {
+function ModCollection({ catalog, records, accountKey, language, profilePicker, onChange }: Props) {
   const en = language !== "es";
   const tx = (es: string, english: string) => en ? english : es;
   const [piece, setPiece] = useState("weapon");
@@ -66,7 +66,7 @@ function ModCollection({ catalog, records, characterId, language, profilePicker,
     if (matching.length) return current.map(record => matching.some(match => match.id === record.id) ? setModProgress(record, value) : record);
     const now = new Date().toISOString();
     const record: ShinyModRecord = {
-      id: catalogModRecordId(characterId, item.id), catalogId: item.id, modName: item.baseName, englishName: item.baseEnglishName,
+      id: catalogModRecordId(accountKey, item.id), catalogId: item.id, modName: item.baseName, englishName: item.baseEnglishName,
       groupName: item.groupName, variant: item.variant, attempts: 0, isShiny: false, createdAt: now,
     };
     return [setModProgress(record, value, now), ...current];
@@ -80,6 +80,7 @@ function ModCollection({ catalog, records, characterId, language, profilePicker,
   return <section className="page mod-collection-page">
     <div className="mod-collection-summary panel">
       {profilePicker}
+      <p className="empty-inline">{tx("Colección compartida por todos los personajes de esta cuenta.", "Collection shared by every character on this account.")}</p>
       <div className="mod-collection-stats"><span><strong>{owned.length}<small> / {items.length}</small></strong>{tx("Con nivel registrado", "With a recorded level")}</span><span><strong>{ready.length}</strong>{tx("En nivel 17", "At level 17")}</span><span><strong>{shiny.length}</strong>Shiny</span></div>
     </div>
 
