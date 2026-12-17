@@ -238,6 +238,7 @@ button:disabled { cursor: not-allowed; opacity: .38; }
 .mini-stats strong { margin-top: 3px; font: 700 17px "Space Grotesk", sans-serif; }
 .activity-insights-grid { margin-top: 15px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 15px; }
 .daily-points-panel, .activity-ranking-panel { padding: 21px; }
+.history-scope { margin: 0 0 12px; max-width: 320px; }
 .daily-date-badge { padding: 6px 9px; border: 1px solid rgba(92, 225, 210, .2); border-radius: 999px; color: var(--cyan); background: rgba(92, 225, 210, .06); font-size: 8px; font-weight: 800; text-transform: uppercase; }
 .daily-score-cards { margin-top: 15px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
 .daily-score-cards span { min-height: 66px; padding: 10px; border: 1px solid rgba(126, 177, 184, .11); border-radius: 10px; display: grid; align-content: center; gap: 4px; background: rgba(3, 16, 24, .46); }

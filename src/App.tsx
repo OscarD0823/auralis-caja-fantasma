@@ -80,13 +80,13 @@ import {
   REPOSITORY_URL,
   WEB_APP_URL,
   WINDOWS_DOWNLOAD_URL,
-  actionCharacterIds,
   accountTrackingId,
-  activityHistorySummary,
+  activityHistorySummaryForGameDay,
+  characterActivityHistory,
   applyRemoteCatalog,
   applyScheduledVision,
   actionsForCharacter,
-  actionsForTeamSession,
+  actionsForPointCharacter,
   boxStatistics,
   buildBreakdown,
   buildPointRoundBreakdown,
@@ -120,7 +120,7 @@ import AppTutorial from "./AppTutorial";
 import ModCollection from "./ModCollection";
 import CharacterSelector from "./CharacterSelector";
 import PointerMark from "./PointerMark";
-import { modRecordCharacterId, updateCharacterMods } from "./modProgress";
+import { modsForAccount, updateAccountMods } from "./modProgress";
 import { loadWebPersonalBackup, readWebStorageStatus, requestPersistentWebStorage, saveWebPersonalBackup, type WebStorageStatus } from "./webStorage";
 import { usePwaInstall } from "./usePwaInstall";
 import StartupOpeningVideo from "./StartupOpeningVideo";
@@ -225,6 +225,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.37.1", date: "13 de diciembre de 2026", title: "Puntos por personaje y módulos por cuenta", items: ["Cada personaje acumula sus propios puntos y rondas; el progreso de Caja se comparte dentro de la cuenta.", "Los módulos, niveles, intentos y Brillantes se comparten por cuenta. Se elimina el modo Equipo."] },
   { version: "1.37.0", date: "13 de diciembre de 2026", title: "Cuentas con hasta 10 personajes", items: ["Cada perfil anterior pasa a ser una cuenta y conserva sus puntos, cajas y rondas.", "Los personajes de una cuenta comparten el progreso de Caja. Cada personaje tiene su propia colección de módulos."] },
   { version: "1.36.2", date: "13 de diciembre de 2026", title: "Cantidades al salir del campo y corrección a cero", items: ["Escribe cuántas recompensas reclamaste y sal del campo para sumarlas. Para jefes con fases, pulsa la fase alcanzada.", "Escribe 0 y sal del campo para poner en cero esa actividad de la ronda actual."] },
   { version: "1.36.1", date: "13 de diciembre de 2026", title: "Sumar cantidades en el contador de cada actividad", items: ["Escribe la cantidad en el campo entre − y + y pulsa el botón de suma de la actividad.", "Los puntos se añaden al intento actual. Si ya tenías 5 silos y sumas 100, el total será 105."] },
@@ -833,6 +834,7 @@ function normalizeCycleState(state: PersistedState, now: number): PersistedState
 type PointRoundContext = {
   key: string;
   trackingMode: "solo" | "team";
+  pointCharacterId?: string;
   actions: PointAction[];
   characterId?: string;
   characterName?: string;
@@ -840,30 +842,20 @@ type PointRoundContext = {
   characterIds?: string[];
 };
 
+function pointRoundKey(character: CharacterProfile) {
+  const trackingId = accountTrackingId(character.accountId);
+  return character.id === trackingId ? `solo:${trackingId}` : `character:${character.id}`;
+}
+
 function pointRoundContexts(state: PersistedState): PointRoundContext[] {
-  const solo = state.accounts.map((account) => {
-    const trackingId = accountTrackingId(account.id);
-    return {
-      key: `solo:${trackingId}`,
-      trackingMode: "solo" as const,
-      actions: actionsForCharacter(state.actions, trackingId),
-      characterId: trackingId,
-      characterName: account.name,
-    };
-  });
-  const teamSessionIds = new Set(state.actions.flatMap((action) => action.trackingMode === "team" && action.teamSessionId ? [action.teamSessionId] : []));
-  teamSessionIds.add(state.activeTeamSessionId);
-  const teams = [...teamSessionIds].map((teamSessionId) => {
-    const actions = actionsForTeamSession(state.actions, teamSessionId);
-    return {
-      key: `team:${teamSessionId}`,
-      trackingMode: "team" as const,
-      actions,
-      teamSessionId,
-      characterIds: [...new Set(actions.flatMap(actionCharacterIds))],
-    };
-  });
-  return [...solo, ...teams];
+  return state.characters.map((character) => ({
+    key: pointRoundKey(character),
+    trackingMode: "solo" as const,
+    actions: actionsForPointCharacter(state.actions, character),
+    characterId: accountTrackingId(character.accountId),
+    pointCharacterId: character.id,
+    characterName: character.name,
+  }));
 }
 
 function archivePointRounds(state: PersistedState, trigger: PointRoundTrigger, endedAt: string, vision?: Vision, onlyContextKey?: string) {
@@ -890,6 +882,7 @@ function archivePointRounds(state: PersistedState, trigger: PointRoundTrigger, e
       visionId: vision?.id,
       visionName: vision?.name,
       trackingMode: context.trackingMode,
+      pointCharacterId: context.pointCharacterId,
       characterId: context.characterId,
       characterName: context.characterName,
       teamSessionId: context.teamSessionId,
@@ -1019,42 +1012,36 @@ export default function App() {
   const activeAccount = accountsById.get(activeCharacter.accountId)!;
   const trackingId = accountTrackingId(activeAccount.id);
   const accountCharacters = useMemo(() => state.characters.filter((character) => character.accountId === activeCharacter.accountId), [state.characters, activeCharacter.accountId]);
-  const activeCharacterMods = useMemo(() => state.shinyMods.filter((record) => modRecordCharacterId(record) === activeCharacter.id), [activeCharacter.id, state.shinyMods]);
-  const isTeamMode = state.trackingMode === "team" && state.accounts.length > 1;
+  const activeAccountMods = useMemo(() => modsForAccount(state.shinyMods, activeAccount.id), [activeAccount.id, state.shinyMods]);
   const activeAccountActions = useMemo(() => actionsForCharacter(state.actions, trackingId), [state.actions, trackingId]);
-  const activeTeamActions = useMemo(() => actionsForTeamSession(state.actions, state.activeTeamSessionId), [state.actions, state.activeTeamSessionId]);
-  const currentActions = isTeamMode ? activeTeamActions : activeAccountActions;
+  const currentActions = useMemo(() => actionsForPointCharacter(state.actions, activeCharacter), [state.actions, activeCharacter]);
   const currentPoints = useMemo(() => currentActions.reduce((sum, action) => sum + action.points, 0), [currentActions]);
   const currentClaims = currentActions.length;
-  const currentPointRoundKey = isTeamMode ? `team:${state.activeTeamSessionId}` : `solo:${trackingId}`;
+  const currentPointRoundKey = pointRoundKey(activeCharacter);
   const currentPointRoundActions = useMemo(() => pointActionsInRound(currentActions, state.pointRoundBoundaries[currentPointRoundKey]), [currentActions, currentPointRoundKey, state.pointRoundBoundaries]);
   const currentPointRoundPoints = useMemo(() => currentPointRoundActions.reduce((sum, action) => sum + action.points, 0), [currentPointRoundActions]);
-  const visiblePointRounds = useMemo(() => state.pointRounds.filter((record) => isTeamMode ? record.trackingMode === "team" : record.trackingMode === "solo" && (record.characterId ?? DEFAULT_CHARACTER_ID) === trackingId), [trackingId, isTeamMode, state.pointRounds]);
+  const visiblePointRounds = useMemo(() => state.pointRounds.filter((record) => record.trackingMode === "solo" && (record.pointCharacterId ? record.pointCharacterId === activeCharacter.id : activeCharacter.id === trackingId && (record.characterId ?? DEFAULT_CHARACTER_ID) === trackingId)), [trackingId, activeCharacter.id, state.pointRounds]);
   const savedPointRoundTotal = useMemo(() => visiblePointRounds.reduce((sum, record) => sum + record.points, 0), [visiblePointRounds]);
   const todayKey = gameDayKey(now);
-  const activitySummary = useMemo(() => activityHistorySummary(
-    state.activityHistory.map((record) => ({ ...record, ...localizedActivityRecord(record, state.catalog, language) })),
-    new Date(`${todayKey}T12:00:00`),
-  ), [language, state.activityHistory, state.catalog, todayKey]);
-  const activityCount = (activity: Activity, vision?: Vision) => activitySummary.ranking.find((item) => item.key === `${vision?.id ?? "pro"}:${activity.id}`) ?? { todayCount: 0, count: 0 };
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const localizedHistory = useMemo(() => state.activityHistory.map((record) => ({
+    ...record, ...localizedActivityRecord(record, state.catalog, language),
+  })), [language, state.activityHistory, state.catalog]);
+  const currentActionIds = useMemo(() => new Set(currentActions.map((action) => action.id)), [currentActions]);
+  const characterSummary = useMemo(() => activityHistorySummaryForGameDay(
+    characterActivityHistory(localizedHistory, activeCharacter.id, currentActionIds), todayKey,
+  ), [localizedHistory, todayKey, activeCharacter.id, currentActionIds]);
+  const allActivitySummary = useMemo(() => showAllActivity
+    ? activityHistorySummaryForGameDay(localizedHistory, todayKey) : undefined, [showAllActivity, localizedHistory, todayKey]);
+  const activitySummary = allActivitySummary ?? characterSummary;
+  const activityCount = (activity: Activity, vision?: Vision) => characterSummary.ranking.find((item) => item.key === `${vision?.id ?? "pro"}:${activity.id}`) ?? { todayCount: 0, count: 0 };
   const breakdown = useMemo(() => buildBreakdown(currentActions.map((record) => ({
     ...record, ...localizedActivityRecord(record, state.catalog, language),
   }))), [currentActions, language, state.catalog]);
   const activeAccountBoxes = useMemo(() => state.boxes.filter((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === trackingId), [state.boxes, trackingId]);
   const activeAccountPoints = useMemo(() => activeAccountActions.reduce((sum, action) => sum + action.points, 0), [activeAccountActions]);
   const stats = useMemo(() => boxStatistics(activeAccountBoxes, activeAccountPoints, referencePoints), [activeAccountBoxes, activeAccountPoints, referencePoints]);
-  const accountSummaries = useMemo(() => state.accounts.map((account) => {
-    const id = accountTrackingId(account.id);
-    const actions = actionsForCharacter(state.actions, id);
-    const points = actions.reduce((sum, action) => sum + action.points, 0);
-    const boxes = state.boxes.filter((box) => (box.characterId ?? DEFAULT_CHARACTER_ID) === id);
-    return { account, id, points, chance: boxStatistics(boxes, points, referencePoints).currentChancePercent };
-  }), [state.accounts, state.actions, state.boxes, referencePoints]);
-  const selectedTeamSummaries = accountSummaries.filter((summary) => state.teamMemberIds.includes(summary.id));
-  const displayedChance = isTeamMode && selectedTeamSummaries.length > 0
-    ? selectedTeamSummaries.reduce((sum, summary) => sum + summary.chance, 0) / selectedTeamSummaries.length
-    : stats.currentChancePercent;
-  const teamReady = !isTeamMode || state.teamMemberIds.length >= 2;
+  const displayedChance = stats.currentChancePercent;
   const publicVisionId = sharedVisionId(state.catalog, state.settings.selectedVisionId, now);
   const selectedVision = state.catalog.visions.find((vision) => vision.id === publicVisionId) ?? state.catalog.visions.find((vision) => vision.enabled) ?? state.catalog.visions[0];
   const nextVision = upcomingVision(state.catalog, now);
@@ -1105,10 +1092,10 @@ export default function App() {
     commitState(current => ({ ...current, settings: { ...current.settings, pointer: update(pointerSettings(current.settings.pointer)) } }));
   };
   const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
-    commitState(current => current.characters.some((character) => character.id === activeCharacter.id)
-      ? { ...current, shinyMods: updateCharacterMods(current.shinyMods, activeCharacter.id, update) }
+    commitState(current => current.accounts.some((account) => account.id === activeAccount.id)
+      ? { ...current, shinyMods: updateAccountMods(current.shinyMods, activeAccount.id, update) }
       : current);
-  }, [activeCharacter.id, commitState]);
+  }, [activeAccount.id, commitState]);
 
   const browserOverlay = useBrowserOverlay(state, language, IS_WEB);
   const windowsInstaller = useWindowsInstaller(IS_WEB);
@@ -1821,15 +1808,10 @@ export default function App() {
   }, [state.settings.autoStartEnabled]);
 
   const addActivity = (activity: Activity, vision?: Vision, phase?: RewardPhase, count = 1) => {
-    if (isTeamMode && !teamReady) {
-      setToast(tx("Selecciona al menos dos cuentas para registrar en Equipo", "Select at least two accounts to log team rewards"));
-      window.setTimeout(() => setToast(""), 2600);
-      return;
-    }
     const rewards = createRewardActions(activity, {
-      characterIds: isTeamMode ? [...state.teamMemberIds] : [trackingId],
-      trackingMode: isTeamMode ? "team" : "solo",
-      teamSessionId: isTeamMode ? state.activeTeamSessionId : undefined,
+      characterIds: [trackingId],
+      pointCharacterId: activeCharacter.id,
+      trackingMode: "solo",
     }, { count, vision, phase });
     if (!rewards.length) return;
     const history = rewards.map(activityRecordFromAction);
@@ -1837,17 +1819,13 @@ export default function App() {
     const name = activityName(activity, language);
     const points = pointsLabel(rewards[0].points * rewards.length, language);
     const description = count === 1 ? name : `${count} × ${name}`;
-    setToast(isTeamMode
-      ? `+${points} ${tx("para", "for")} ${state.teamMemberIds.length} ${tx("cuentas", "accounts")} · ${description}`
-      : `+${points} · ${description}`);
+    setToast(`+${points} · ${activeCharacter.name} · ${description}`);
     window.setTimeout(() => setToast(""), 1800);
   };
 
   const removeActionsFromCurrentTracking = (ids: ReadonlySet<string>) => {
     commitState((current) => {
-      const actions = isTeamMode
-        ? current.actions.filter((action) => !ids.has(action.id))
-        : detachCharacterFromActions(current.actions, trackingId, ids);
+      const actions = detachCharacterFromActions(current.actions, trackingId, ids);
       const remainingIds = new Set(actions.map((action) => action.id));
       const removed = new Set([...ids].filter((id) => !remainingIds.has(id)));
       const activityHistory = removed.size ? current.activityHistory.filter((record) => !removed.has(record.id)) : current.activityHistory;
@@ -1893,11 +1871,6 @@ export default function App() {
 
   const markBox = (source: "normal" | "platform-mail" = "normal") => {
     if (source === "platform-mail" && !platformMailAvailable) return;
-    if (isTeamMode) {
-      setToast(tx("Cambia a Solitario y elige la cuenta que recibió la caja", "Switch to Solo and select the account that received the crate"));
-      window.setTimeout(() => setToast(""), 2800);
-      return;
-    }
     if (activeAccountActions.length === 0) return;
     const split = source === "platform-mail" ? splitPlatformCarryover(activeAccountActions) : { completedAttempt: activeAccountActions, carryOver: [] as PointAction[] };
     if (split.completedAttempt.length === 0) {
@@ -1927,40 +1900,9 @@ export default function App() {
 
   const resetAttempt = () => {
     if (currentActions.length === 0) return;
-    if (isTeamMode) {
-      commitState((current) => ({
-        ...current,
-        actions: current.actions.filter((action) => !(action.trackingMode === "team" && action.teamSessionId === current.activeTeamSessionId && actionCharacterIds(action).length === 0)),
-        activeTeamSessionId: createId("team"),
-      }));
-      return;
-    }
-    commitState((current) => ({ ...current, actions: detachCharacterFromActions(current.actions, trackingId) }));
-  };
-
-  const setTrackingMode = (mode: "solo" | "team") => {
-    if (mode === "team" && state.accounts.length < 2) return;
-    commitState((current) => ({ ...current, trackingMode: mode }));
-  };
-
-  const toggleTeamMember = (memberId: string) => {
-    commitState((current) => ({
-      ...current,
-      teamMemberIds: current.teamMemberIds.includes(memberId)
-        ? current.teamMemberIds.filter((id) => id !== memberId)
-        : [...current.teamMemberIds, memberId],
-    }));
-  };
-
-  const startNewTeamCount = () => {
-    commitState((current) => ({
-      ...current,
-      actions: current.actions.filter((action) => !(action.trackingMode === "team" && action.teamSessionId === current.activeTeamSessionId && actionCharacterIds(action).length === 0)),
-      activeTeamSessionId: createId("team"),
-      trackingMode: "team",
-    }));
-    setToast("Nuevo conteo de Equipo iniciado en 0; los puntos personales se conservan");
-    window.setTimeout(() => setToast(""), 3000);
+    if (!window.confirm(tx("¿Reiniciar los puntos de este personaje? Se restará su aporte del progreso de la caja, sin afectar los puntos de otros personajes.", "Reset this character's points? Their contribution will be removed from the crate progress without affecting other characters."))) return;
+    const ids = new Set(currentActions.map((action) => action.id));
+    commitState((current) => ({ ...current, actions: detachCharacterFromActions(current.actions, trackingId, ids) }));
   };
 
   const addAccount = () => {
@@ -1975,7 +1917,6 @@ export default function App() {
       accounts: [...current.accounts, account],
       characters: [...current.characters, character],
       activeCharacterId: character.id,
-      teamMemberIds: [...current.teamMemberIds, character.id],
     }));
     setNewAccountName("");
     setNewCharacterName("");
@@ -2015,7 +1956,7 @@ export default function App() {
   const removeCharacter = (characterId: string) => {
     const character = accountCharacters.find((item) => item.id === characterId);
     if (!character || accountCharacters.length < 2) return;
-    if (!window.confirm(tx(`¿Quitar a ${character.name} de ${activeAccount.name}? Los puntos y el historial de Caja quedarán en la cuenta.`, `Remove ${character.name} from ${activeAccount.name}? Crate points and history will stay with the account.`))) return;
+    if (!window.confirm(tx(`¿Quitar a ${character.name} de ${activeAccount.name}? El aporte a la caja y los módulos quedarán en la cuenta.`, `Remove ${character.name} from ${activeAccount.name}? Crate progress and mods will stay with the account.`))) return;
     commitState((current) => {
       const characters = current.characters.filter((item) => item.id !== characterId);
       const sibling = characters.find((item) => item.accountId === character.accountId);
@@ -2246,23 +2187,17 @@ export default function App() {
     onCreateAccount={tab === "characters" ? undefined : () => openProfileForm("account")}
     onCreateCharacter={tab === "characters" || accountCharacters.length >= CHARACTERS_PER_ACCOUNT ? undefined : () => openProfileForm("character")}
   />;
-  const trackingModes = state.accounts.length > 1 && <div className="tracking-mode-switch" role="group" aria-label={tx("Modo de registro", "Tracking mode")}>
-    <button type="button" aria-pressed={!isTeamMode} className={!isTeamMode ? "selected" : ""} onClick={() => setTrackingMode("solo")}><UserRound size={16} /> {tx("Solitario", "Solo")}</button>
-    <button type="button" aria-pressed={isTeamMode} className={isTeamMode ? "selected team" : ""} onClick={() => setTrackingMode("team")}><Users size={16} /> {tx("Equipo", "Team")}</button>
-  </div>;
-  const teamSettings = isTeamMode && <>
-    <div className="character-progress-list" role="group" aria-label={tx("Cuentas del equipo", "Team accounts")}>
-      {accountSummaries.map(({ account, id, points, chance }) => {
-        const selected = state.teamMemberIds.includes(id);
-        return <button type="button" key={account.id} aria-pressed={selected} className={selected ? "selected" : ""} onClick={() => toggleTeamMember(id)}>
-          <span className="character-avatar"><Users size={17} /></span>
-          <span className="character-progress-copy"><strong>{account.name}</strong><small>{points} {tx("puntos", "points")} · {chance.toFixed(1)}% {tx("estimado", "estimated")}</small><span className="character-progress-track"><i style={{ width: `${Math.min(100, Math.round((points / target) * 100))}%` }} /></span></span>
-          <span className={`team-member-check ${selected ? "selected" : ""}`}>{selected ? <Check size={14} /> : <Plus size={14} />}</span>
-        </button>;
-      })}
-    </div>
-    <div className={`team-guidance ${teamReady ? "ready" : "warning"}`}><Users size={17} /><span><strong>{state.teamMemberIds.length} {tx("cuentas en este equipo.", "accounts on this team.")}</strong>{teamReady ? tx(" Cada recompensa se suma una vez a cada cuenta seleccionada.", " Each reward is added once to each selected account.") : tx(" Selecciona al menos dos para comenzar.", " Select at least two to begin.")}</span><button type="button" className="secondary compact" onClick={startNewTeamCount}><RotateCcw size={15} /> {tx("Nuevo conteo en 0", "New count at 0")}</button></div>
-  </>;
+  const accountPicker = <CharacterSelector
+    accounts={state.accounts}
+    accountId={activeAccount.id}
+    characters={accountCharacters}
+    characterId={activeCharacter.id}
+    language={language}
+    onSelectAccount={selectAccount}
+    onSelectCharacter={selectCharacter}
+    onCreateAccount={() => openProfileForm("account")}
+    accountOnly
+  />;
 
   return (
     <div className="app-shell" data-event={cycle.phase === "active" ? visionVisualTheme(selectedVision) : "neutral"}>
@@ -2357,32 +2292,30 @@ export default function App() {
                 <div className="hero-copy">
                   <div className="points-character-controls">
                     {characterPicker}
-                    {trackingModes}
                   </div>
-                  <span className="eyebrow"><Sparkles size={14} /> {isTeamMode ? tx("CONTEO DE EQUIPO", "TEAM COUNT") : tx("INTENTO DE LA CUENTA", "ACCOUNT ATTEMPT")}</span>
-                  <h2>{currentPoints}<small> / {target} {tx("puntos", "points")}</small></h2>
-                  <p>{isTeamMode ? `${currentClaims} ${english ? (currentClaims === 1 ? "shared reward" : "shared rewards") : (currentClaims === 1 ? "recompensa compartida" : "recompensas compartidas")}. ${tx("Se suman al intento de cada cuenta seleccionada.", "They are added to each selected account's attempt.")}` : `${currentClaims} ${english ? (currentClaims === 1 ? "claimed reward" : "claimed rewards") : (currentClaims === 1 ? "recompensa reclamada" : "recompensas reclamadas")}. ${tx("Los personajes de esta cuenta comparten el intento.", "Characters on this account share the same attempt.")}`}</p>
-                  <RewardProgressBar value={currentPoints} target={target} label={tx("Progreso del intento", "Attempt progress")} />
+                  <span className="eyebrow"><Sparkles size={14} /> {tx("PUNTOS DEL PERSONAJE", "CHARACTER POINTS")}</span>
+                  <h2>{currentPoints}<small> {tx("puntos", "points")}</small></h2>
+                  <p>{activeCharacter.name} · {currentClaims} {tx("recompensas reclamadas", "claimed rewards")}</p>
+                  <p><strong>{tx("Progreso de la caja de la cuenta", "Account crate progress")}: {activeAccountPoints} / {target} {tx("puntos", "points")}</strong></p>
+                  <RewardProgressBar value={activeAccountPoints} target={target} label={tx("Progreso compartido de la caja", "Shared crate progress")} />
                   <div className="hero-actions">
-                    {!isTeamMode && <button type="button" className="primary" disabled={currentActions.length === 0} onClick={() => markBox("normal")}><Box size={19} /> {tx("¡Salió la caja!", "The crate dropped!")}</button>}
-                    {!isTeamMode && platformMailAvailable && <button type="button" className="secondary platform-mail-button" disabled={currentActions.length === 0} onClick={() => markBox("platform-mail")}><Mail size={18} /> {tx("Llegó por Plataformas", "Platforms mail arrived")}</button>}
-                    {isTeamMode && <button type="button" className="primary" onClick={startNewTeamCount}><Users size={18} /> {tx("Nuevo conteo de Equipo", "New Team count")}</button>}
+                    <button type="button" className="primary" disabled={activeAccountActions.length === 0} onClick={() => markBox("normal")}><Box size={19} /> {tx("¡Salió la caja!", "The crate dropped!")}</button>
+                    {platformMailAvailable && <button type="button" className="secondary platform-mail-button" disabled={activeAccountActions.length === 0} onClick={() => markBox("platform-mail")}><Mail size={18} /> {tx("Llegó por Plataformas", "Platforms mail arrived")}</button>}
                     <button type="button" className="secondary" disabled={currentActions.length === 0} onClick={undoLastAction}><Undo2 size={18} /> {tx("Deshacer último registro", "Undo last entry")}</button>
                     <button type="button" className="secondary" disabled={currentPointRoundActions.length === 0} onClick={saveCurrentPointRound}><Save size={18} /> {tx("Guardar ronda", "Save round")}</button>
                   </div>
                 </div>
-                <CounterChestArt value={currentPoints} target={target} />
+                <CounterChestArt value={activeAccountPoints} target={target} />
               </article>
 
               <article className="chance-card panel">
                 <span className="eyebrow"><BarChart3 size={14} /> {tx("ESTIMACIÓN OBSERVADA", "OBSERVED ESTIMATE")}</span>
                 <strong className="chance-value">{displayedChance.toFixed(1)}%</strong>
-                <p>{isTeamMode ? tx("Promedio de los porcentajes de las cuentas seleccionadas.", "Average of the estimates for the selected accounts.") : tx("Probabilidad acumulada estimada con tus valores manuales y las cajas de esta cuenta.", "Estimated cumulative probability based on your manual values and this account's crates.")}</p>
+                <p>{tx("Probabilidad acumulada estimada con tus valores manuales y las cajas de esta cuenta.", "Estimated cumulative probability based on your manual values and this account’s crates.")}</p>
                     <div className="mini-stats"><span><small>{tx("Promedio", "Average")}</small><strong>{stats.count ? stats.average.toFixed(1) : "—"}</strong></span><span><small>{tx("Muestras", "Samples")}</small><strong>{stats.count}</strong></span></div>
               </article>
             </div>
 
-            {isTeamMode && <article className="character-dashboard panel">{teamSettings}</article>}
 
             <ActivityMapBoard activities={state.catalog.proActivities} vision={selectedVision} language={language} onViewVision={() => setTab("vision")} renderActivity={(activity, vision, crateLabel) => <ActivityCard
                 key={`${currentPointRoundKey}:${vision?.id ?? "map"}:${activity.id}`}
@@ -2390,7 +2323,7 @@ export default function App() {
                 activity={activity}
                 crateLabel={crateLabel}
                 phaseNames={activityPhaseNames(activity, state.catalog.proActivities, language)}
-                disabled={!teamReady || (vision !== undefined && !vision.enabled)}
+                disabled={vision !== undefined && !vision.enabled}
                 currentCount={roundActivityActions(activity.id, vision?.id).length}
                 dailyCount={activityCount(activity, vision).todayCount}
                 totalCount={activityCount(activity, vision).count}
@@ -2457,13 +2390,21 @@ export default function App() {
             </section>
 
             {breakdown.length > 0 && <article className="attempt-log panel">
-              <div className="panel-title"><div><span className="eyebrow">{tx("DESGLOSE", "BREAKDOWN")}</span><h3>{isTeamMode ? tx("Conteo actual del equipo", "Current team count") : `${tx("Intento de", "Attempt for")} ${activeAccount.name}`}</h3></div><button type="button" className="danger-quiet" onClick={resetAttempt}><RotateCcw size={16} /> {tx(isTeamMode ? "Nuevo conteo" : "Reiniciar", isTeamMode ? "New count" : "Reset")}</button></div>
+              <div className="panel-title"><div><span className="eyebrow">{tx("DESGLOSE", "BREAKDOWN")}</span><h3>{`${tx("Puntos de", "Points for")} ${activeCharacter.name}`}</h3></div><button type="button" className="danger-quiet" onClick={resetAttempt}><RotateCcw size={16} /> {tx("Reiniciar personaje", "Reset character")}</button></div>
               {breakdown.map((item) => <div className="log-row" key={item.name}><span>{item.name}<small>{item.count}× {tx("reclamado", "claimed")}</small></span><strong>{pointsLabel(item.points, language)}</strong></div>)}
             </article>}
 
             <section className="activity-insights-grid" aria-label={tx("Estadísticas de recompensas", "Reward statistics")}>
               <article className="daily-points-panel panel">
                 <div className="panel-title"><div><span className="eyebrow"><Clock3 size={14} /> {tx("PUNTUACIÓN POR DÍA", "POINTS BY DAY")}</span><h2>{tx("Actividad de hoy", "Today's activity")}</h2><small>{tx("El día del juego cambia a las 8:00 a. m. (hora de Colombia).", "The game day changes at 8:00 a.m. Colombia time.")}</small></div><span className="daily-date-badge">{new Date(`${todayKey}T12:00:00`).toLocaleDateString(english ? "en-US" : "es-CO", { day: "2-digit", month: "short" })}</span></div>
+                <label className="character-selector history-scope">
+                  <span>{tx("Vista del historial", "History view")}</span>
+                  <select value={showAllActivity ? "all" : "character"} onChange={(event) => setShowAllActivity(event.currentTarget.value === "all")}>
+                    <option value="character">{tx("Personaje activo", "Active character")}</option>
+                    <option value="all">{tx("Todo el historial", "All history")}</option>
+                  </select>
+                </label>
+                {showAllActivity && <p className="empty-inline">{tx("Incluye todas las cuentas y los registros antiguos sin personaje asignado.", "Includes all accounts and older records without an assigned character.")}</p>}
                 <div className="daily-score-cards"><span><small>{tx("Puntos de hoy", "Points today")}</small><strong>{activitySummary.today.points}</strong></span><span><small>{tx("Jefes y recompensas", "Bosses and rewards")}</small><strong>{activitySummary.today.count}</strong></span><span><small>{tx("Puntos históricos", "All-time points")}</small><strong>{activitySummary.totalPoints}</strong></span><span><small>{tx("Registros históricos", "All-time records")}</small><strong>{activitySummary.totalCount}</strong></span></div>
                 {activitySummary.days.length > 0 ? <div className="daily-history-list">{activitySummary.days.slice(0, 7).map((day) => <div key={day.date}><span>{new Date(`${day.date}T12:00:00`).toLocaleDateString(english ? "en-US" : "es-CO", { weekday: "short", day: "2-digit", month: "short" })}</span><strong>{day.points} pts</strong><small>{day.count} {tx("actividades", "activities")}</small></div>)}</div> : <p className="empty-inline">{tx("El primer registro de actividad creará el resumen diario.", "Your first activity will create the daily summary.")}</p>}
               </article>
@@ -2537,7 +2478,6 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              {trackingModes && <div className="character-manager-tracking">{trackingModes}{teamSettings}</div>}
             </article>
           </section>
         )}
@@ -2576,7 +2516,7 @@ export default function App() {
           </section>
         )}
 
-        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeCharacterMods} profilePicker={characterPicker} characterId={activeCharacter.id} language={language} onChange={updateModRecords} /> : (
+        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeAccountMods} profilePicker={accountPicker} accountKey={trackingId} language={language} onChange={updateModRecords} /> : (
           <section className="page shiny-page"><div className="empty-card shiny-catalog-loading"><RefreshCw size={28} /><strong>{shinyCatalogError || tx("Cargando la colección de módulos…", "Loading the mod collection…")}</strong>{shinyCatalogError && <button type="button" className="secondary compact" onClick={() => { setShinyCatalogError(""); setShinyCatalogAttempt(current => current + 1); }}>{tx("Reintentar", "Retry")}</button>}</div></section>
         ))}
 

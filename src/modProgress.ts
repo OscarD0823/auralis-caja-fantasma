@@ -1,4 +1,4 @@
-import { DEFAULT_CHARACTER_ID, type ShinyModRecord } from "./model.ts";
+import { DEFAULT_CHARACTER_ID, accountTrackingId, type ShinyModRecord } from "./model.ts";
 
 export type ModProgressValue = number | "shiny";
 
@@ -14,6 +14,15 @@ export function updateCharacterMods(records: ShinyModRecord[], characterId: stri
   const own = records.filter((record) => modRecordCharacterId(record) === characterId);
   const others = records.filter((record) => modRecordCharacterId(record) !== characterId);
   return [...others, ...update(own).map((record) => ({ ...record, characterId }))];
+}
+
+/** A collection belongs to the account, even if its original character is removed. */
+export function modsForAccount(records: ShinyModRecord[], accountId: string) {
+  return records.filter((record) => modRecordCharacterId(record) === accountTrackingId(accountId));
+}
+
+export function updateAccountMods(records: ShinyModRecord[], accountId: string, update: (records: ShinyModRecord[]) => ShinyModRecord[]) {
+  return updateCharacterMods(records, accountTrackingId(accountId), update);
 }
 
 export function normalizeModLevel(value: unknown): number | undefined {

@@ -83,12 +83,15 @@ export type PointAction = {
   points: number;
   occurredAt: string;
   characterIds?: string[];
+  /** Character who earned the points; characterIds remains the shared crate/account ledger. */
+  pointCharacterId?: string;
   trackingMode?: "solo" | "team";
   teamSessionId?: string;
 };
 
 export type ActivityHistoryRecord = {
   id: string;
+  pointCharacterId?: string;
   activityId: string;
   activityName: string;
   visionId?: string;
@@ -125,6 +128,7 @@ export type PointRoundRecord = {
   visionId?: string;
   visionName?: string;
   trackingMode: "solo" | "team";
+  pointCharacterId?: string;
   characterId?: string;
   characterName?: string;
   teamSessionId?: string;
@@ -241,7 +245,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.37.0";
+export const APP_VERSION = "1.37.1";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
@@ -296,7 +300,7 @@ export function readRewardQuantity(draft?: string): number | null | undefined {
 
 export function createRewardActions(
   activity: Activity,
-  tracking: Pick<PointAction, "characterIds" | "trackingMode" | "teamSessionId">,
+  tracking: Pick<PointAction, "characterIds" | "pointCharacterId" | "trackingMode" | "teamSessionId">,
   { count = 1, vision, phase }: { count?: number; vision?: Vision; phase?: RewardPhase } = {},
 ): PointAction[] {
   const points = activityRewardPoints(activity, phase);
@@ -325,6 +329,13 @@ export function actionBelongsToCharacter(action: PointAction, characterId: strin
 
 export function actionsForCharacter(actions: PointAction[], characterId: string) {
   return actions.filter((action) => actionBelongsToCharacter(action, characterId));
+}
+
+/** The account ledger is shared; a character sees only its own contributions. Legacy account-only rewards belong to the original profile when it still exists. */
+export function actionsForPointCharacter(actions: PointAction[], character: CharacterProfile) {
+  const trackingId = accountTrackingId(character.accountId);
+  return actionsForCharacter(actions, trackingId).filter((action) =>
+    action.pointCharacterId ? action.pointCharacterId === character.id : character.id === trackingId);
 }
 
 export function actionsForTeamSession(actions: PointAction[], teamSessionId: string) {
@@ -651,8 +662,15 @@ export function gameDayKey(value: string | number | Date) {
   return year && month && day ? `${year}-${month}-${day}` : "";
 }
 
+export function characterActivityHistory(records: ActivityHistoryRecord[], characterId: string, currentActionIds: ReadonlySet<string>) {
+  return records.filter((record) => record.pointCharacterId === characterId || (!record.pointCharacterId && currentActionIds.has(record.id)));
+}
+
 export function activityHistorySummary(records: ActivityHistoryRecord[], today = new Date()) {
-  const todayKey = gameDayKey(today);
+  return activityHistorySummaryForGameDay(records, gameDayKey(today));
+}
+
+export function activityHistorySummaryForGameDay(records: ActivityHistoryRecord[], todayKey: string) {
   const daily = new Map<string, { date: string; count: number; points: number }>();
   const ranking = new Map<string, { key: string; name: string; count: number; todayCount: number; points: number }>();
   for (const record of records) {
