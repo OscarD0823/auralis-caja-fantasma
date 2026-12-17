@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import catalog from "../catalog/visions.json" with { type: "json" };
 import { activitiesByMap, activityMapId, isPrimeWarCrate, PRIME_WAR_CRATES, PRIME_WAR_DIFFICULTIES, primeWarCrateId } from "../src/activityMaps.ts";
 import { activityMapName, localizedActivityRecord, primeWarDifficultyName } from "../src/gameNames.ts";
-import { activityHistorySummary, activityRewardPoints, actionsForCharacter, applyRemoteCatalog, buildPointRoundBreakdown, createRewardActions, MAX_REWARD_QUANTITY, readRewardQuantity, REWARD_PHASES, type Activity, type Catalog } from "../src/model.ts";
+import { activityHistorySummary, activityHistorySummaryForGameDay, characterActivityHistory, gameDayKey, activityRewardPoints, actionsForCharacter, applyRemoteCatalog, buildPointRoundBreakdown, createRewardActions, MAX_REWARD_QUANTITY, readRewardQuantity, REWARD_PHASES, type Activity, type Catalog } from "../src/model.ts";
 import { activityRecordFromAction, applyPersonalSyncPayload, initialState, personalSyncPayload } from "../src/storage.ts";
 
 const groups = activitiesByMap(catalog.proActivities as Activity[]);
@@ -92,3 +92,33 @@ assert.equal(restored.actions[0].batchId, rewards[0].batchId);
 assert.equal(activityHistorySummary(restored.activityHistory).totalPoints, 100);
 assert.equal(activityHistorySummary(restored.activityHistory).totalCount, 100);
 console.log("Mapas y cantidades OK: puntos por recompensa, fases, equipo, historial y respaldo.");
+
+// The full log keeps ownerless rewards visible after the crate attempt is cleared.
+const previousGameDay = "2026-12-16T12:59:59.000Z";
+const newGameDay = "2026-12-16T13:00:00.000Z";
+const historyBase = { activityId: "fixture", activityName: "Fixture", count: 1 };
+const migrationHistory = [
+  { ...historyBase, id: "closed-legacy", points: 3, occurredAt: previousGameDay },
+  { ...historyBase, id: "open-legacy", points: 2, occurredAt: previousGameDay },
+  { ...historyBase, id: "sibling-reward", pointCharacterId: "sibling", points: 1, occurredAt: newGameDay },
+];
+const beforeClose = characterActivityHistory(migrationHistory, "main", new Set(["open-legacy"]));
+const afterClose = characterActivityHistory(migrationHistory, "main", new Set());
+assert.equal(activityHistorySummary(beforeClose).totalPoints, 2);
+assert.equal(activityHistorySummary(afterClose).totalPoints, 0);
+assert.equal(activityHistorySummary(characterActivityHistory(migrationHistory, "sibling", new Set())).totalPoints, 1);
+assert.equal(activityHistorySummary(migrationHistory).totalPoints, 6);
+assert.equal(activityHistorySummary(migrationHistory).totalCount, 3);
+const originalTz = process.env.TZ;
+try {
+  for (const zone of ["America/Bogota", "UTC", "Europe/Madrid"]) {
+    process.env.TZ = zone;
+    const before = activityHistorySummaryForGameDay(migrationHistory, gameDayKey(previousGameDay));
+    const after = activityHistorySummaryForGameDay(migrationHistory, gameDayKey(newGameDay));
+    assert.deepEqual([before.today.date, before.today.points], ["2026-12-15", 5], zone);
+    assert.deepEqual([after.today.date, after.today.points], ["2026-12-16", 1], zone);
+  }
+} finally {
+  if (originalTz === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTz;
+}

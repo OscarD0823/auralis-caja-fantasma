@@ -81,7 +81,8 @@ import {
   WEB_APP_URL,
   WINDOWS_DOWNLOAD_URL,
   accountTrackingId,
-  activityHistorySummary,
+  activityHistorySummaryForGameDay,
+  characterActivityHistory,
   applyRemoteCatalog,
   applyScheduledVision,
   actionsForCharacter,
@@ -1022,12 +1023,18 @@ export default function App() {
   const visiblePointRounds = useMemo(() => state.pointRounds.filter((record) => record.trackingMode === "solo" && (record.pointCharacterId ? record.pointCharacterId === activeCharacter.id : activeCharacter.id === trackingId && (record.characterId ?? DEFAULT_CHARACTER_ID) === trackingId)), [trackingId, activeCharacter.id, state.pointRounds]);
   const savedPointRoundTotal = useMemo(() => visiblePointRounds.reduce((sum, record) => sum + record.points, 0), [visiblePointRounds]);
   const todayKey = gameDayKey(now);
+  const [showAllActivity, setShowAllActivity] = useState(false);
+  const localizedHistory = useMemo(() => state.activityHistory.map((record) => ({
+    ...record, ...localizedActivityRecord(record, state.catalog, language),
+  })), [language, state.activityHistory, state.catalog]);
   const currentActionIds = useMemo(() => new Set(currentActions.map((action) => action.id)), [currentActions]);
-  const activitySummary = useMemo(() => activityHistorySummary(
-    state.activityHistory.filter((record) => record.pointCharacterId === activeCharacter.id || (!record.pointCharacterId && currentActionIds.has(record.id))).map((record) => ({ ...record, ...localizedActivityRecord(record, state.catalog, language) })),
-    new Date(`${todayKey}T12:00:00`),
-  ), [language, state.activityHistory, state.catalog, todayKey, activeCharacter.id, currentActionIds]);
-  const activityCount = (activity: Activity, vision?: Vision) => activitySummary.ranking.find((item) => item.key === `${vision?.id ?? "pro"}:${activity.id}`) ?? { todayCount: 0, count: 0 };
+  const characterSummary = useMemo(() => activityHistorySummaryForGameDay(
+    characterActivityHistory(localizedHistory, activeCharacter.id, currentActionIds), todayKey,
+  ), [localizedHistory, todayKey, activeCharacter.id, currentActionIds]);
+  const allActivitySummary = useMemo(() => showAllActivity
+    ? activityHistorySummaryForGameDay(localizedHistory, todayKey) : undefined, [showAllActivity, localizedHistory, todayKey]);
+  const activitySummary = allActivitySummary ?? characterSummary;
+  const activityCount = (activity: Activity, vision?: Vision) => characterSummary.ranking.find((item) => item.key === `${vision?.id ?? "pro"}:${activity.id}`) ?? { todayCount: 0, count: 0 };
   const breakdown = useMemo(() => buildBreakdown(currentActions.map((record) => ({
     ...record, ...localizedActivityRecord(record, state.catalog, language),
   }))), [currentActions, language, state.catalog]);
@@ -2390,6 +2397,14 @@ export default function App() {
             <section className="activity-insights-grid" aria-label={tx("Estadísticas de recompensas", "Reward statistics")}>
               <article className="daily-points-panel panel">
                 <div className="panel-title"><div><span className="eyebrow"><Clock3 size={14} /> {tx("PUNTUACIÓN POR DÍA", "POINTS BY DAY")}</span><h2>{tx("Actividad de hoy", "Today's activity")}</h2><small>{tx("El día del juego cambia a las 8:00 a. m. (hora de Colombia).", "The game day changes at 8:00 a.m. Colombia time.")}</small></div><span className="daily-date-badge">{new Date(`${todayKey}T12:00:00`).toLocaleDateString(english ? "en-US" : "es-CO", { day: "2-digit", month: "short" })}</span></div>
+                <label className="character-selector history-scope">
+                  <span>{tx("Vista del historial", "History view")}</span>
+                  <select value={showAllActivity ? "all" : "character"} onChange={(event) => setShowAllActivity(event.currentTarget.value === "all")}>
+                    <option value="character">{tx("Personaje activo", "Active character")}</option>
+                    <option value="all">{tx("Todo el historial", "All history")}</option>
+                  </select>
+                </label>
+                {showAllActivity && <p className="empty-inline">{tx("Incluye todas las cuentas y los registros antiguos sin personaje asignado.", "Includes all accounts and older records without an assigned character.")}</p>}
                 <div className="daily-score-cards"><span><small>{tx("Puntos de hoy", "Points today")}</small><strong>{activitySummary.today.points}</strong></span><span><small>{tx("Jefes y recompensas", "Bosses and rewards")}</small><strong>{activitySummary.today.count}</strong></span><span><small>{tx("Puntos históricos", "All-time points")}</small><strong>{activitySummary.totalPoints}</strong></span><span><small>{tx("Registros históricos", "All-time records")}</small><strong>{activitySummary.totalCount}</strong></span></div>
                 {activitySummary.days.length > 0 ? <div className="daily-history-list">{activitySummary.days.slice(0, 7).map((day) => <div key={day.date}><span>{new Date(`${day.date}T12:00:00`).toLocaleDateString(english ? "en-US" : "es-CO", { weekday: "short", day: "2-digit", month: "short" })}</span><strong>{day.points} pts</strong><small>{day.count} {tx("actividades", "activities")}</small></div>)}</div> : <p className="empty-inline">{tx("El primer registro de actividad creará el resumen diario.", "Your first activity will create the daily summary.")}</p>}
               </article>
