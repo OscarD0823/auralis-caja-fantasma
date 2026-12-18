@@ -272,10 +272,17 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
             let current_mod = merged[index].clone();
             let candidate_time = mod_progress_time(candidate);
             let current_time = mod_progress_time(&current_mod);
-            let winner = if candidate_time > current_time
+            let incoming_account_level = candidate["accountLevel"].as_bool() == Some(true);
+            let current_account_level = current_mod["accountLevel"].as_bool() == Some(true);
+            let newer = candidate_time > current_time
                 || (candidate_time == current_time
-                    && mod_progress_rank(candidate) > mod_progress_rank(&current_mod))
-            {
+                    && mod_progress_rank(candidate) > mod_progress_rank(&current_mod));
+            let candidate_wins = match incoming_account_level.cmp(&current_account_level) {
+                std::cmp::Ordering::Greater => true,
+                std::cmp::Ordering::Less => false,
+                std::cmp::Ordering::Equal => newer,
+            };
+            let winner = if candidate_wins {
                 candidate
             } else {
                 &current_mod
@@ -302,6 +309,9 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
                         .entry("characterId")
                         .or_insert_with(|| Value::String(owner.into()));
                 }
+                if candidate["source"] == "honor" {
+                    existing.insert("source".into(), Value::String("honor".into()));
+                }
                 existing.insert("attempts".into(), Value::Number(attempts.into()));
                 if !attempts_time.is_empty() {
                     existing.insert(
@@ -318,7 +328,7 @@ fn merge_id_array(current: Option<&Value>, incoming: Option<&Value>, field: &str
                             .unwrap_or(false),
                     ),
                 );
-                for field in ["level", "levelUpdatedAt", "obtainedAt"] {
+                for field in ["level", "levelUpdatedAt", "accountLevel", "obtainedAt"] {
                     if let Some(value) = winner.get(field) {
                         existing.insert(field.into(), value.clone());
                     } else {
@@ -423,17 +433,32 @@ pub(crate) fn protect_box_closed_attempt(existing: &Value, incoming: &mut Value)
     }
 }
 
+pub(crate) fn protect_mod_conversion_events(existing: &Value, incoming: &mut Value) {
+    let Some(previous) = existing.get("modConversionEvents") else {
+        return;
+    };
+    if let Some(incoming) = incoming.as_object_mut() {
+        let events = merge_id_array(
+            incoming.get("modConversionEvents"),
+            Some(previous),
+            "modConversionEvents",
+        );
+        incoming.insert("modConversionEvents".into(), events);
+    }
+}
+
 pub(crate) fn merge_live_personal_payloads(
     current_json: &str,
     incoming_json: &str,
     prefer_incoming_on_equal: bool,
 ) -> Result<String, String> {
-    const ID_ARRAY_FIELDS: [&str; 7] = [
+    const ID_ARRAY_FIELDS: [&str; 8] = [
         "activityHistory",
         "boxes",
         "pointRounds",
         "shinyMods",
         "characterMods",
+        "modConversionEvents",
         "accounts",
         "characters",
     ];
@@ -457,6 +482,7 @@ pub(crate) fn merge_live_personal_payloads(
         "manualBaselinePoints",
         "shinyMods",
         "characterMods",
+        "modConversionEvents",
         "accounts",
         "characters",
         "deletedCharacterIds",
@@ -1671,6 +1697,26 @@ mod tests {
             assert_eq!(value["accounts"][0]["name"], "Astralis");
             assert_eq!(value["characters"][0]["name"], "Personaje principal");
             assert_eq!(value["activityHistory"][0]["id"], "silo");
+        }
+    }
+
+    #[test]
+    fn preserves_account_conversion_events_and_honor_source() {
+        let first = json!({
+            "modConversionEvents": [{"id":"failure-a"}],
+            "shinyMods": [{"id":"reward","level":17,"isShiny":true,"levelUpdatedAt":"2026-12-18T12:01:00.000Z"}]
+        });
+        let second = json!({
+            "modConversionEvents": [{"id":"failure-a"},{"id":"failure-b"}],
+            "shinyMods": [{"id":"reward","level":8,"accountLevel":true,"source":"honor","levelUpdatedAt":"2026-12-18T12:00:00.000Z"}]
+        });
+        for (a, b) in [(&first, &second), (&second, &first)] {
+            let merged =
+                merge_live_personal_payloads(&a.to_string(), &b.to_string(), false).unwrap();
+            let value: Value = serde_json::from_str(&merged).unwrap();
+            assert_eq!(value["modConversionEvents"].as_array().unwrap().len(), 2);
+            assert_eq!(value["shinyMods"][0]["level"], 8);
+            assert_eq!(value["shinyMods"][0]["source"], "honor");
         }
     }
 

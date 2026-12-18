@@ -2,7 +2,8 @@ import defaultCatalog from "../catalog/visions.json" with { type: "json" };
 import type { AccountProfile, ActivityHistoryRecord, BoxRecord, Catalog, CharacterProfile, OverlayCounterStyle, OverlayNameMode, OverlayShape, PersistedState, PointAction, PointerSettings, PointRoundRecord, PointRoundTrigger, Settings, ShinyModRecord, WhaleCounterStyle } from "./model.ts";
 import { DEFAULT_ACCOUNT_NAME, DEFAULT_CHARACTER_ID, DEFAULT_CHARACTER_NAME, POINTER_SHAPES, VISION_CYCLE_WAIT_STARTED_AT, accountTrackingId, applyRemoteCatalog, clampNumber, createInitialCharacterTracking, accountIdForTrackingId, removeBoxCompletedActions, resolveTransitionDelayMilliseconds, sharedVisionId, validateCatalog } from "./model.ts";
 import { detectUiLanguage, restoredLanguage } from "./i18n.ts";
-import { catalogModRecordId, mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
+import { mergeModProgress, modRecordCharacterId, normalizeModLevel } from "./modProgress.ts";
+import { sanitizeModConversions } from "./modConversions.ts";
 
 export const STORAGE_KEY = "caja-fantasma.once-human.state.v1";
 const SAFETY_BACKUP_KEY = "caja-fantasma.once-human.safety-backup.v1";
@@ -18,7 +19,7 @@ const OVERLAY_COUNTER_STYLES = new Set<OverlayCounterStyle>(["digital", "compact
 const WHALE_COUNTER_STYLES = new Set<WhaleCounterStyle>(["digital", "compact", "ring", "beam"]);
 const OVERLAY_NAME_MODES = new Set<OverlayNameMode>(["spanish", "english", "custom"]);
 const POINT_ROUND_TRIGGERS = new Set<PointRoundTrigger>(["event-start", "manual", "whale-end"]);
-const PERSONAL_DURABLE_HISTORY_ARRAY_FIELDS = ["activityHistory", "boxes", "pointRounds", "manualBaselinePoints", "shinyMods", "characterMods"] as const;
+const PERSONAL_DURABLE_HISTORY_ARRAY_FIELDS = ["activityHistory", "boxes", "pointRounds", "manualBaselinePoints", "shinyMods", "characterMods", "modConversionEvents"] as const;
 const PERSONAL_HISTORY_ARRAY_FIELDS = ["actions", ...PERSONAL_DURABLE_HISTORY_ARRAY_FIELDS] as const;
 const MAX_DELETED_ACTION_IDS = 20_000;
 
@@ -99,6 +100,8 @@ function sanitizeShinyMods(value: unknown, characters: CharacterProfile[]): Shin
       isShiny: candidate.isShiny === true,
       ...(normalizeModLevel(candidate.level) !== undefined ? { level: candidate.isShiny === true ? 17 : normalizeModLevel(candidate.level) } : {}),
       ...(typeof candidate.levelUpdatedAt === "string" && Number.isFinite(Date.parse(candidate.levelUpdatedAt)) ? { levelUpdatedAt: new Date(candidate.levelUpdatedAt).toISOString() } : {}),
+      ...(candidate.accountLevel === true ? { accountLevel: true as const } : {}),
+      ...(candidate.source === "honor" ? { source: "honor" as const } : {}),
       createdAt: typeof candidate.createdAt === "string" ? candidate.createdAt : new Date().toISOString(),
       obtainedAt: typeof candidate.obtainedAt === "string" ? candidate.obtainedAt : undefined,
     }];
@@ -305,18 +308,21 @@ function normalizeAccountProgress(state: PersistedState): PersistedState {
   const resolveIds = (ids: string[]) => [...new Set(ids.map(resolveId))];
   const trackingIds = new Set(state.accounts.map((account) => accountTrackingId(account.id)));
   const teamMemberIds = resolveIds(state.teamMemberIds).filter((id) => trackingIds.has(id));
-  // Keep the existing account tracking key for compatibility with older backups and peers.
-  // Fold sibling module collections into the account, using the existing correction/merge rules.
+  // Keep each legacy record ID so replaying an older backup cannot add its attempts again.
   const modCollections = new Map<string, ShinyModRecord>();
   for (const record of state.shinyMods) {
     const owner = modRecordCharacterId(record);
     const accountKey = resolveId(owner);
-    const id = owner !== accountKey && record.catalogId ? catalogModRecordId(accountKey, record.catalogId) : record.id;
-    const normalized = owner === accountKey ? record : { ...record, id, characterId: accountKey };
-    const previous = modCollections.get(id);
-    modCollections.set(id, previous ? mergeModProgress(previous, normalized) : normalized);
+    const normalized = owner === accountKey ? record : { ...record, characterId: accountKey };
+    const previous = modCollections.get(record.id);
+    modCollections.set(record.id, previous ? mergeModProgress(previous, normalized) : normalized);
   }
   const shinyMods = [...modCollections.values()];
+  const accountsByTrackingId = new Map(state.accounts.map((account) => [accountTrackingId(account.id), account.id]));
+  const modConversionEvents = state.modConversionEvents.map((event) => {
+    const accountId = accountsByTrackingId.get(resolveId(accountTrackingId(event.accountId))) ?? event.accountId;
+    return accountId === event.accountId ? event : { ...event, accountId };
+  });
 
   const boxes = state.boxes.map((box) => box.characterId && aliases.has(box.characterId)
     ? { ...box, characterId: resolveId(box.characterId) }
@@ -339,7 +345,7 @@ function normalizeAccountProgress(state: PersistedState): PersistedState {
     const trackingKey = key.startsWith("solo:") ? `solo:${resolveId(key.slice("solo:".length))}` : key;
     if (!pointRoundBoundaries[trackingKey] || time > pointRoundBoundaries[trackingKey]) pointRoundBoundaries[trackingKey] = time;
   }
-  return { ...state, trackingMode: "solo", teamMemberIds, boxes, actions: removeBoxCompletedActions(actions, boxes), pointRounds, pointRoundBoundaries, shinyMods, activityHistory };
+  return { ...state, trackingMode: "solo", teamMemberIds, boxes, actions: removeBoxCompletedActions(actions, boxes), pointRounds, pointRoundBoundaries, shinyMods, modConversionEvents, activityHistory };
 }
 
 export function initialState(): PersistedState {
@@ -356,6 +362,7 @@ export function initialState(): PersistedState {
     pointRoundBoundaries: {},
     manualBaselinePoints: [],
     shinyMods: [],
+    modConversionEvents: [],
     ...createInitialCharacterTracking(),
     settings: {
       uiLanguage: detectUiLanguage(),
@@ -471,6 +478,7 @@ export function loadState(): PersistedState {
         ? parsed.manualBaselinePoints.filter((value) => Number.isFinite(value) && value > 0 && value <= 10_000).map(Math.round).slice(0, 500)
         : [],
       shinyMods: mustClearPreviousRecords ? [] : sanitizeShinyMods(parsed.shinyMods, characters.characters),
+      modConversionEvents: sanitizeModConversions(parsed.modConversionEvents),
       ...characters,
       settings,
     };
@@ -562,6 +570,7 @@ export function importState(text: string): PersistedState {
       ? parsed.manualBaselinePoints.filter((value) => Number.isFinite(value) && value > 0 && value <= 10_000).map(Math.round).slice(0, 500)
       : [],
     shinyMods: sanitizeShinyMods(parsed.shinyMods, characters.characters),
+    modConversionEvents: sanitizeModConversions(parsed.modConversionEvents),
     ...characters,
     settings: {
       ...fresh.settings,
@@ -600,6 +609,7 @@ type PersonalState = Pick<PersistedState,
   | "pointRoundBoundaries"
   | "manualBaselinePoints"
   | "shinyMods"
+  | "modConversionEvents"
   | "accounts"
   | "characters"
   | "deletedCharacterIds"
@@ -622,6 +632,7 @@ function personalState(state: PersistedState): PersonalState {
     pointRoundBoundaries: state.pointRoundBoundaries,
     manualBaselinePoints: state.manualBaselinePoints,
     shinyMods: state.shinyMods,
+    modConversionEvents: state.modConversionEvents,
     accounts: state.accounts,
     characters: state.characters,
     deletedCharacterIds: state.deletedCharacterIds,
@@ -672,7 +683,6 @@ export function applyPersonalSyncPayload(current: PersistedState, value: unknown
   return {
     ...current,
     ...personalState(imported),
-    shinyMods: mergeRecordsById([], imported.shinyMods, mergeModProgress),
   };
 }
 
@@ -765,7 +775,6 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
   for (const [key, candidate] of Object.entries(incomingPayload.pointRoundBoundaries)) {
     if (!boundaries[key] || candidate > boundaries[key]) boundaries[key] = candidate;
   }
-  const shinyMods = mergeRecordsById(currentPayload.shinyMods, incomingPayload.shinyMods, mergeModProgress);
   const accountIds = new Set(characters.map((character) => character.accountId));
   return normalizeAccountProgress({
     ...current,
@@ -779,7 +788,8 @@ export function mergePersonalSyncPayload(current: PersistedState, value: unknown
     manualBaselinePoints: incomingPayload.manualBaselinePoints.length > currentPayload.manualBaselinePoints.length
       ? incomingPayload.manualBaselinePoints
       : currentPayload.manualBaselinePoints,
-    shinyMods,
+    shinyMods: [...currentPayload.shinyMods, ...incomingPayload.shinyMods],
+    modConversionEvents: mergeRecordsById(currentPayload.modConversionEvents, incomingPayload.modConversionEvents),
     accounts: mergeRecordsById(currentPayload.accounts, incomingPayload.accounts, mergeAccountNames).filter((account) => accountIds.has(account.id)),
     characters,
     deletedCharacterIds: [...deletedCharacters].filter((id) => !activeCharacterIds.has(id)),

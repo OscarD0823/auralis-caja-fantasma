@@ -14,6 +14,7 @@ fn history_count(value: &Value) -> usize {
         "manualBaselinePoints",
         "shinyMods",
         "characterMods",
+        "modConversionEvents",
     ]
     .iter()
     .filter_map(|field| value.get(*field).and_then(Value::as_array))
@@ -42,6 +43,7 @@ fn protect_existing(existing: &str, incoming: &str) -> Result<String, String> {
     } else {
         let original = new.clone();
         crate::local_sync::protect_box_closed_attempt(&old, &mut new);
+        crate::local_sync::protect_mod_conversion_events(&old, &mut new);
         if new == original {
             return Ok(incoming.to_string());
         }

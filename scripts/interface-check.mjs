@@ -185,7 +185,7 @@ const counter = await read("src/CounterChestArt.tsx");
 assert(counter.includes("memo(function CounterChestArt") && counter.includes("<CrateOpeningArt compact") && !counter.includes("<img") && !counter.includes("setInterval"));
 const app = await read("src/App.tsx");
 assert(!/tracking-mode-switch|team-guidance|teamSettings|setTrackingMode|startNewTeamCount|toggleTeamMember|isTeamMode/.test(app), "Team mode must have no interactive entry point.");
-assert(app.includes('profilePicker={accountPicker} accountKey={trackingId}') && app.includes('modsForAccount(state.shinyMods, activeAccount.id)') && app.includes('updateAccountMods(current.shinyMods, activeAccount.id, update)'), "Module reads and writes must use the same account.");
+assert(app.includes('profilePicker={accountPicker} accountId={activeAccount.id}') && app.includes('modsForAccount(state.shinyMods, activeAccount.id)') && app.includes('updateAccountMods(current.shinyMods, accountId, () => next.records)'), "Module reads and writes must use the same account.");
 const ProfileSelector = await loadComponent("src/CharacterSelector.tsx");
 const profiles = {
   accounts: [{ id: "account-a", name: "Cuenta A", createdAt: "" }, { id: "account-b", name: "Cuenta B", createdAt: "" }],
@@ -219,7 +219,7 @@ const demoMods = [
   { id: "other-demo", characterId: "demo-b", catalogId: "demo-mod", modName: "Módulo de prueba", groupName: "Arma", variant: "General", level: 8, isShiny: false, attempts: 0, createdAt: "" },
 ];
 const renderAccountCollection = character => renderToStaticMarkup(createElement(ModCollectionView, {
-  catalog: demoCatalog, records: readAccountMods(demoMods, character.accountId), accountKey: character.accountId.slice("account:".length), language: "es", onChange() {},
+  catalog: demoCatalog, records: readAccountMods(demoMods, character.accountId), accountId: character.accountId, conversionEvents: [], language: "es", onChange() {},
   profilePicker: createElement(ProfileSelector, { ...profiles, accounts: demoAccounts, accountId: character.accountId, characters: demoCharacters.filter(item => item.accountId === character.accountId), characterId: character.id, accountOnly: true }),
 }));
 assert.deepEqual(readAccountMods(demoMods, demoCharacters[0].accountId), [demoMods[0]], "Account A must supply its shared record.");

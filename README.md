@@ -16,13 +16,13 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.37.1 · Puntos por personaje y módulos por cuenta.** Cada personaje registra sus puntos y rondas; la caja y la colección de módulos se comparten dentro de la cuenta. Se retira el modo Equipo. [Qué cambió](docs/versiones/NOTAS-VERSION-1.37.1.md) · [Historial de versiones](docs/versiones/).
+**1.38.0 · Conversiones y Cajas de Honor.** El contador de Módulos muestra cuándo llega la sexta conversión. Las Cajas de Honor se registran como Brillantes en la colección de la cuenta. [Qué cambió](docs/versiones/NOTAS-VERSION-1.38.0.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 
 1. En **Caja**, pulsa **+** al reclamar una recompensa. **−** corrige un registro de la ronda actual. Los puntos se calculan automáticamente.
 2. Usa **Guardar ronda** para archivar el parcial y conservar el total del intento. Al obtener la caja, pulsa **¡Salió la caja!**.
-3. En **Cuentas**, crea tus cuentas y añade hasta 10 personajes a cada una. En **Módulos**, elige el personaje, busca la pieza y la variante y registra su nivel.
+3. En **Cuentas**, crea tus cuentas y añade hasta 10 personajes a cada una. En **Módulos**, elige la cuenta y registra el nivel o el Brillante de cada variante.
 
 No necesitas iniciar sesión. Pulsa **Tutorial** en la cabecera para recorrer las funciones. El inicio de sesión en GitHub es solo para el editor del propietario.
 

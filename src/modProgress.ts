@@ -1,6 +1,7 @@
-import { DEFAULT_CHARACTER_ID, accountTrackingId, type ShinyModRecord } from "./model.ts";
+import { DEFAULT_CHARACTER_ID, accountTrackingId, type ModConversionEvent, type ShinyModRecord } from "./model.ts";
 
 export type ModProgressValue = number | "shiny";
+export type AccountModCollection = { records: ShinyModRecord[]; conversionEvents: ModConversionEvent[] };
 
 export function modRecordCharacterId(record: ShinyModRecord) {
   return record.characterId ?? DEFAULT_CHARACTER_ID;
@@ -41,6 +42,7 @@ export function setModProgress(record: ShinyModRecord, value: ModProgressValue, 
     level: shiny ? 17 : normalizeModLevel(value) ?? 0,
     isShiny: shiny,
     levelUpdatedAt: updatedAt,
+    accountLevel: true,
     obtainedAt: shiny ? record.obtainedAt ?? updatedAt : undefined,
   };
 }
@@ -58,11 +60,29 @@ function progressTime(record: ShinyModRecord) {
   return date && Number.isFinite(Date.parse(date)) ? Date.parse(date) : 0;
 }
 
-/** Newer explicit corrections win over stale copies, including a former Shiny mark. */
-export function mergeModProgress(existing: ShinyModRecord, candidate: ShinyModRecord): ShinyModRecord {
+function modRank(record: ShinyModRecord) {
+  return record.isShiny ? 18 : normalizeModLevel(record.level) ?? -1;
+}
+
+function latestModLevel(existing: ShinyModRecord, candidate: ShinyModRecord) {
+  if (existing.accountLevel !== candidate.accountLevel) return candidate.accountLevel ? candidate : existing;
   const difference = progressTime(candidate) - progressTime(existing);
-  const rank = (record: ShinyModRecord) => record.isShiny ? 18 : normalizeModLevel(record.level) ?? -1;
-  const winner = difference > 0 || (difference === 0 && rank(candidate) > rank(existing)) ? candidate : existing;
+  return difference > 0 || (difference === 0 && modRank(candidate) > modRank(existing)) ? candidate : existing;
+}
+
+export function collectionModLevel(records: readonly ShinyModRecord[]) {
+  return records.reduce<ShinyModRecord | undefined>((best, candidate) => {
+    if (!best) return candidate;
+    const difference = modRank(candidate) - modRank(best);
+    // Different legacy copies of one variant may have different levels.
+    if (!best.accountLevel && !candidate.accountLevel && difference) return difference > 0 ? candidate : best;
+    return latestModLevel(best, candidate);
+  }, undefined);
+}
+
+/** Newer explicit corrections win over stale copies of the same record. */
+export function mergeModProgress(existing: ShinyModRecord, candidate: ShinyModRecord): ShinyModRecord {
+  const winner = latestModLevel(existing, candidate);
   const attemptDifference = (Date.parse(candidate.attemptsUpdatedAt ?? "") || 0) - (Date.parse(existing.attemptsUpdatedAt ?? "") || 0);
   const attempts = attemptDifference > 0 || (attemptDifference === 0 && candidate.attempts > existing.attempts) ? candidate : existing;
   return {
@@ -73,6 +93,8 @@ export function mergeModProgress(existing: ShinyModRecord, candidate: ShinyModRe
     isShiny: winner.isShiny,
     level: winner.level,
     levelUpdatedAt: winner.levelUpdatedAt,
+    accountLevel: winner.accountLevel,
+    source: existing.source ?? candidate.source,
     obtainedAt: winner.isShiny ? winner.obtainedAt ?? existing.obtainedAt ?? candidate.obtainedAt : undefined,
   };
 }

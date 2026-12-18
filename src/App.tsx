@@ -120,7 +120,7 @@ import AppTutorial from "./AppTutorial";
 import ModCollection from "./ModCollection";
 import CharacterSelector from "./CharacterSelector";
 import PointerMark from "./PointerMark";
-import { modsForAccount, updateAccountMods } from "./modProgress";
+import { modsForAccount, updateAccountMods, type AccountModCollection } from "./modProgress";
 import { loadWebPersonalBackup, readWebStorageStatus, requestPersistentWebStorage, saveWebPersonalBackup, type WebStorageStatus } from "./webStorage";
 import { usePwaInstall } from "./usePwaInstall";
 import StartupOpeningVideo from "./StartupOpeningVideo";
@@ -225,6 +225,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.38.0", date: "18 de diciembre de 2026", title: "Conversiones a Brillante y Cajas de Honor", items: ["El contador de Módulos suma los fallos de cualquier variante de la cuenta. Tras cinco fallos, la siguiente conversión es garantizada.", "Registra un Brillante de Caja de Honor desde el selector de la variante. Se añade a su colección con el origen Caja de Honor."] },
   { version: "1.37.1", date: "13 de diciembre de 2026", title: "Puntos por personaje y módulos por cuenta", items: ["Cada personaje acumula sus propios puntos y rondas; el progreso de Caja se comparte dentro de la cuenta.", "Los módulos, niveles, intentos y Brillantes se comparten por cuenta. Se elimina el modo Equipo."] },
   { version: "1.37.0", date: "13 de diciembre de 2026", title: "Cuentas con hasta 10 personajes", items: ["Cada perfil anterior pasa a ser una cuenta y conserva sus puntos, cajas y rondas.", "Los personajes de una cuenta comparten el progreso de Caja. Cada personaje tiene su propia colección de módulos."] },
   { version: "1.36.2", date: "13 de diciembre de 2026", title: "Cantidades al salir del campo y corrección a cero", items: ["Escribe cuántas recompensas reclamaste y sal del campo para sumarlas. Para jefes con fases, pulsa la fase alcanzada.", "Escribe 0 y sal del campo para poner en cero esa actividad de la ronda actual."] },
@@ -982,7 +983,7 @@ export default function App() {
   const scheduledVoice = voiceSchedule(state.settings, now, state.catalog);
   const voiceScheduleJson = JSON.stringify(scheduledVoice);
   const personalSyncUpdatedAtRef = useRef(loadPersonalSyncUpdatedAt());
-  const personalSyncJson = useMemo(() => JSON.stringify(personalSyncPayload(state)), [state.actions, state.deletedActionIds, state.activityHistory, state.boxes, state.pointRounds, state.pointRoundBoundaries, state.manualBaselinePoints, state.shinyMods, state.accounts, state.characters, state.deletedCharacterIds, state.activeCharacterId, state.trackingMode, state.teamMemberIds, state.activeTeamSessionId]);
+  const personalSyncJson = useMemo(() => JSON.stringify(personalSyncPayload(state)), [state.actions, state.deletedActionIds, state.activityHistory, state.boxes, state.pointRounds, state.pointRoundBoundaries, state.manualBaselinePoints, state.shinyMods, state.modConversionEvents, state.accounts, state.characters, state.deletedCharacterIds, state.activeCharacterId, state.trackingMode, state.teamMemberIds, state.activeTeamSessionId]);
   const hasBackupData = personalHistoryCount(state) > 0 || hasCustomProfiles(state);
   const personalSyncJsonRef = useRef(personalSyncJson);
   const localSyncInFlightRef = useRef(false);
@@ -1013,6 +1014,7 @@ export default function App() {
   const trackingId = accountTrackingId(activeAccount.id);
   const accountCharacters = useMemo(() => state.characters.filter((character) => character.accountId === activeCharacter.accountId), [state.characters, activeCharacter.accountId]);
   const activeAccountMods = useMemo(() => modsForAccount(state.shinyMods, activeAccount.id), [activeAccount.id, state.shinyMods]);
+  const activeModConversions = useMemo(() => state.modConversionEvents.filter(event => event.accountId === activeAccount.id), [activeAccount.id, state.modConversionEvents]);
   const activeAccountActions = useMemo(() => actionsForCharacter(state.actions, trackingId), [state.actions, trackingId]);
   const currentActions = useMemo(() => actionsForPointCharacter(state.actions, activeCharacter), [state.actions, activeCharacter]);
   const currentPoints = useMemo(() => currentActions.reduce((sum, action) => sum + action.points, 0), [currentActions]);
@@ -1091,10 +1093,22 @@ export default function App() {
   const updatePointer = (update: (settings: PointerSettings) => PointerSettings) => {
     commitState(current => ({ ...current, settings: { ...current.settings, pointer: update(pointerSettings(current.settings.pointer)) } }));
   };
-  const updateModRecords = useCallback((update: (records: PersistedState["shinyMods"]) => PersistedState["shinyMods"]) => {
-    commitState(current => current.accounts.some((account) => account.id === activeAccount.id)
-      ? { ...current, shinyMods: updateAccountMods(current.shinyMods, activeAccount.id, update) }
-      : current);
+  const updateModRecords = useCallback((update: (collection: AccountModCollection) => AccountModCollection) => {
+    const accountId = activeAccount.id;
+    commitState(current => {
+      if (!current.accounts.some(account => account.id === accountId)) return current;
+      const records = modsForAccount(current.shinyMods, accountId);
+      const conversionEvents = current.modConversionEvents.filter(event => event.accountId === accountId);
+      const previous = { records, conversionEvents };
+      const next = update(previous);
+      if (next === previous) return current;
+      return {
+        ...current,
+        shinyMods: next.records === records ? current.shinyMods : updateAccountMods(current.shinyMods, accountId, () => next.records),
+        modConversionEvents: next.conversionEvents === conversionEvents ? current.modConversionEvents
+          : [...current.modConversionEvents.filter(event => event.accountId !== accountId), ...next.conversionEvents],
+      };
+    });
   }, [activeAccount.id, commitState]);
 
   const browserOverlay = useBrowserOverlay(state, language, IS_WEB);
@@ -2516,7 +2530,7 @@ export default function App() {
           </section>
         )}
 
-        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeAccountMods} profilePicker={accountPicker} accountKey={trackingId} language={language} onChange={updateModRecords} /> : (
+        {tab === "shiny" && (shinyCatalogModule ? <ModCollection catalog={shinyCatalogModule} records={activeAccountMods} conversionEvents={activeModConversions} profilePicker={accountPicker} accountId={activeAccount.id} language={language} onChange={updateModRecords} /> : (
           <section className="page shiny-page"><div className="empty-card shiny-catalog-loading"><RefreshCw size={28} /><strong>{shinyCatalogError || tx("Cargando la colección de módulos…", "Loading the mod collection…")}</strong>{shinyCatalogError && <button type="button" className="secondary compact" onClick={() => { setShinyCatalogError(""); setShinyCatalogAttempt(current => current + 1); }}>{tx("Reintentar", "Retry")}</button>}</div></section>
         ))}
 

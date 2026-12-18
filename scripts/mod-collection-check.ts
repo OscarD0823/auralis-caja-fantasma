@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { adjustModAttempts, catalogModRecordId, mergeModProgress, modLevel, modRecordCharacterId, modsForAccount, updateAccountMods, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
+import { adjustModAttempts, catalogModRecordId, collectionModLevel, mergeModProgress, modLevel, modRecordCharacterId, modsForAccount, updateAccountMods, normalizeModLevel, setModProgress, updateCharacterMods } from "../src/modProgress.ts";
+import { appendModConversion, modConversionProgress } from "../src/modConversions.ts";
 import { applyPersonalSyncPayload, importState, initialState, mergePersonalSyncPayload, personalDurableHistoryCount, personalSyncPayload, recoverPersonalBackup } from "../src/storage.ts";
 import { MOD_PIECES, SHINY_MOD_CATALOG, SHINY_MOD_GROUPS, canonicalModCatalogId, matchesModSearch, modVariantName, normalizeModSearch } from "../src/shinyModsCatalog.ts";
 import collectionReference from "../catalog/mod-collection-order.json" with { type: "json" };
@@ -193,8 +194,10 @@ for (const restored of [sharedBackup, importState(JSON.stringify(sharedBackup)),
   assert.equal(actionsForCharacter(restored.actions, DEFAULT_CHARACTER_ID).reduce((sum, action) => sum + action.points, 0), 17);
   assert.equal(actionsForCharacter(restored.actions, alternate.id).reduce((sum, action) => sum + action.points, 0), 4);
   assert.equal(restored.activityHistory.find((entry) => entry.id === "character-b-points")?.pointCharacterId, otherCharacter.id);
-  assert.equal(restored.shinyMods.filter((item) => item.characterId === DEFAULT_CHARACTER_ID).length, 1);
-  assert.equal(restored.shinyMods.find((item) => item.id === sharedCollectionId)?.isShiny, true);
+  const variantRecords = modsForAccount(restored.shinyMods, sharedAccount.id);
+  assert.equal(variantRecords.length, 2);
+  assert.equal(variantRecords.reduce((sum, item) => sum + item.attempts, 0), 33);
+  assert.equal(collectionModLevel(variantRecords)?.isShiny, true);
   assert.equal(restored.shinyMods.filter((item) => item.characterId === alternate.id).length, 1);
 }
 const afterSharedBox = detachCharacterFromActions(sharedBackup.actions, DEFAULT_CHARACTER_ID);
@@ -229,7 +232,7 @@ const primaryView = selectedMods(switched);
 switched = { ...switched, activeCharacterId: otherCharacter.id };
 assert.deepEqual(selectedMods(switched), primaryView, "Both characters must see identical levels, attempts and Shiny flags.");
 assert.equal(primaryView.find((item) => item.id === siblingOnlyId)?.level, 12);
-const secondId = catalogModRecordId(DEFAULT_CHARACTER_ID, secondVariant.id);
+const secondId = siblingOnlyCatalog.id;
 assert.equal(primaryView.find((item) => item.id === secondId)?.attempts, 3);
 const modified = { ...switched, shinyMods: updateAccountMods(switched.shinyMods, otherCharacter.accountId, (records) =>
   records.map((item) => item.id === secondId ? setModProgress(adjustModAttempts(item, 1, Date.parse(t3)), "shiny", t3) : item)) };
@@ -250,6 +253,45 @@ for (const restored of [
 }
 assert.deepEqual(selectedMods({ ...modified, activeCharacterId: alternate.id }), modsForAccount(modified.shinyMods, accountIdForTrackingId(alternate.id)));
 assert.equal(importState(JSON.stringify({ ...modified, trackingMode: "team" })).trackingMode, "solo");
+
+const differentLegacyCopies = [
+  { ...record, accountLevel: undefined, levelUpdatedAt: t1 },
+  { ...old, level: 8, levelUpdatedAt: t3 },
+];
+assert.equal(collectionModLevel(differentLegacyCopies)?.isShiny, true);
+assert.equal(collectionModLevel([...differentLegacyCopies, setModProgress(old, 8, t3)])?.level, 8);
+
+const conversionStart = Date.parse(t3);
+const accountId = sharedAccount.id;
+let five: typeof modified.modConversionEvents = [];
+for (const [index, modId] of [sharedCollectionId, secondId, sharedCollectionId, secondId, sharedCollectionId].entries()) {
+  five = appendModConversion(five, { kind: "failure", modId }, `failure-${index}`, accountId, conversionStart);
+}
+assert.equal(modConversionProgress(five).count, 5);
+const honor = { ...record, id: "honor-copy", catalogId: sameVariant, characterId: DEFAULT_CHARACTER_ID, source: "honor" as const };
+const beforeSuccess = { ...modified, shinyMods: [...modified.shinyMods, honor], modConversionEvents: five };
+const restoredHonor = recoverPersonalBackup(initialState(), personalSyncPayload(beforeSuccess));
+assert.equal(modConversionProgress(restoredHonor.modConversionEvents).count, 5);
+assert.equal(restoredHonor.shinyMods.find((item) => item.id === honor.id)?.source, "honor");
+const correction = appendModConversion(five, { kind: "undo", failureId: "failure-4" }, "undo-fifth", accountId, conversionStart);
+assert.equal(modConversionProgress(correction).count, 4);
+const success = appendModConversion(five, { kind: "shiny" }, "sixth", accountId, conversionStart);
+const reset = { ...beforeSuccess, modConversionEvents: success };
+for (const restored of [
+  importState(JSON.stringify(reset)),
+  mergePersonalSyncPayload(reset, personalSyncPayload(beforeSuccess)),
+  mergePersonalSyncPayload(beforeSuccess, personalSyncPayload(reset), true),
+]) {
+  assert.equal(modConversionProgress(restored.modConversionEvents).count, 0);
+  assert.equal(restored.modConversionEvents.length, 6);
+  assert.equal(restored.shinyMods.find((item) => item.id === honor.id)?.isShiny, true);
+}
+const alternateAccountId = accountIdForTrackingId(alternate.id);
+const accountAdjustment = appendModConversion([], { kind: "adjust", failures: 3 }, "manual", alternateAccountId, conversionStart);
+const newFailure = appendModConversion(accountAdjustment, { kind: "failure", modId: secondId }, "another", alternateAccountId, conversionStart);
+const combined = mergePersonalSyncPayload(reset, personalSyncPayload({ ...modified, modConversionEvents: newFailure }));
+assert.equal(modConversionProgress(combined.modConversionEvents.filter((event) => event.accountId === alternateAccountId)).count, 4);
+assert.equal(modConversionProgress(combined.modConversionEvents.filter((event) => event.accountId === accountId)).count, 0);
 
 const twelveCharacters = [...state.characters, ...Array.from({ length: 11 }, (_, index) => ({ id: `character-${index + 1}`, name: `Alterno ${index + 1}`, createdAt: t1 }))];
 const fullCollection = twelveCharacters.flatMap((character) => SHINY_MOD_CATALOG.map((item) => ({

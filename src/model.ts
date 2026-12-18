@@ -159,8 +159,22 @@ export type ShinyModRecord = {
   /** 0 = no lo tengo; ausente = seguimiento anterior sin nivel registrado. */
   level?: number;
   levelUpdatedAt?: string;
+  accountLevel?: true;
+  source?: "honor";
   createdAt: string;
   obtainedAt?: string;
+};
+
+export type ModConversionStep =
+  | { kind: "failure"; modId: string }
+  | { kind: "undo"; failureId: string }
+  | { kind: "adjust"; failures: number }
+  | { kind: "shiny" };
+
+export type ModConversionEvent = ModConversionStep & {
+  id: string;
+  accountId: string;
+  occurredAt: string;
 };
 
 export type Settings = {
@@ -215,6 +229,7 @@ export type PersistedState = {
   pointRoundBoundaries: Record<string, string>;
   manualBaselinePoints: number[];
   shinyMods: ShinyModRecord[];
+  modConversionEvents: ModConversionEvent[];
   accounts: AccountProfile[];
   characters: CharacterProfile[];
   deletedCharacterIds: string[];
@@ -245,7 +260,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.37.1";
+export const APP_VERSION = "1.38.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
