@@ -4,12 +4,12 @@ import type { ModConversionEvent, ModConversionStep, ShinyModRecord } from "./mo
 import { accountTrackingId, createId } from "./model";
 import type { UiLanguage } from "./i18n";
 import type { ShinyModCatalogItem } from "./shinyModsCatalog";
-import { adjustModAttempts, catalogModRecordId, collectionModLevel, modLevel, setModProgress, type AccountModCollection, type ModProgressValue } from "./modProgress";
+import { adjustModAttempts, catalogModRecordId, collectionModLevel, modLevel, setModProgress, type AccountModCollection } from "./modProgress";
 import { appendModConversion, GUARANTEED_MOD_CONVERSION, MAX_CONVERSION_FAILURES, modConversionProgress } from "./modConversions";
 import "./modCollection.css";
 
 type CatalogModule = typeof import("./shinyModsCatalog");
-type ModCardSelection = ModProgressValue | "converted" | "honor";
+type ModCardSelection = number | "converted" | "honor";
 type Props = {
   catalog: CatalogModule;
   records: ShinyModRecord[];
@@ -251,11 +251,15 @@ function ModVariantCard({ itemId, name, variant, record, attempts, honorCount, g
       {honorCount > 0 && <span>{en ? "Honor Crate" : "Caja de Honor"}{honorCount > 1 && ` ×${honorCount}`}</span>}
     </div>
     <div className="mod-level-controls"><select aria-label={`${en ? "Level of" : "Nivel de"} ${name}`} value={value} onChange={event => {
-      const selection = event.currentTarget.value;
-      onLevel(selection === "shiny" || selection === "honor" || selection === "converted" ? selection : Number(selection));
+      const option = event.currentTarget.selectedOptions[0];
+      if (!option || option.disabled) return;
+      const selection = option.value;
+      onLevel(selection === "honor" || selection === "converted" ? selection : Number(selection));
     }}>
       {level === undefined && <option value="unknown" disabled>{en ? "Level unknown" : "Sin nivel"}</option>}
-      <option value="0">{en ? "I don't have it" : "No lo tengo"}</option>{Array.from({ length: 17 }, (_, index) => <option key={index + 1} value={index + 1}>{en ? "Level" : "Nivel"} {index + 1}</option>)}<option value="shiny">{en ? "Shiny obtained" : "Brillante (Shiny)"}</option>
+      <option value="0">{en ? "I don't have it" : "No lo tengo"}</option>
+      {Array.from({ length: 17 }, (_, index) => <option key={index + 1} value={index + 1}>{en ? "Level" : "Nivel"} {index + 1}</option>)}
+      {record?.isShiny && <option value="shiny" disabled hidden>{en ? "Shiny obtained" : "Brillante registrado"}</option>}
       <option value="converted">{en ? "Shiny from conversion" : "Brillante por conversión"}</option>
       <option value="honor">{en ? "Shiny from an Honor Crate" : "Brillante de Caja de Honor"}</option>
     </select>{level !== 17 && <button type="button" aria-label={`${en ? "Increase level" : "Subir nivel"} · ${name}`} onClick={() => onLevel((level ?? 0) + 1)}><Plus size={17} /></button>}</div>

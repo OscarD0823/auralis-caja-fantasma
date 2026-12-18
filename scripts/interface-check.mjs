@@ -231,6 +231,15 @@ assert.equal(renderedA, renderedB, "Switching characters in the same account mus
 assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must render as Shiny');
 assert.match(renderedA.replace(/<!--.*?-->/g, ''), /Intentos fallidos<\/span><strong>4<\/strong>/, 'Shared module must render four attempts');
 assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.replace(/<!--.*?-->/g, '').includes('Nv. 8'));
+for (const rendered of [renderedA, renderedOther]) {
+  const levelMenu = rendered.match(/class="mod-level-controls"><select[^>]*>(.*?)<\/select>/s)?.[1];
+  assert(levelMenu, "The mod level menu must render.");
+  const shinyChoices = [...levelMenu.matchAll(/<option([^>]*)>/g)]
+    .filter(([, attributes]) => !/\b(?:disabled|hidden)=/.test(attributes))
+    .map(([, attributes]) => attributes.match(/value="([^"]+)"/)?.[1])
+    .filter(value => ["shiny", "converted", "honor"].includes(value));
+  assert.deepEqual(shinyChoices, ["converted", "honor"]);
+}
 
 assert(app.includes("<StartupOpeningVideo previewAtMs={previewMs}") && app.includes("<CounterChestArt value={activeAccountPoints} target={target}") && !app.includes("PHANTOM_CRATE_IMAGE") && !app.includes("<CrateOpeningArt"));
 assert(app.includes('(creatorAccess === "granted" || ownerEntryRequested) && <article className="owner-panel panel">'), "Visitors must not see the owner login panel by default.");
