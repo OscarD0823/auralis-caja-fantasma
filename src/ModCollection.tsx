@@ -154,16 +154,8 @@ function ModCollection({ catalog, records, accountId, conversionEvents, language
         <progress value={conversion.count} max={GUARANTEED_MOD_CONVERSION} aria-label={tx("Fallos hacia Brillante garantizado", "Failures toward guaranteed Shiny")} />
         <p aria-live="polite">{guaranteedNext
           ? tx("La próxima conversión da un Brillante garantizado.", "Your next conversion yields a guaranteed Shiny.")
-          : tx("Cuenta los fallos de cualquier módulo de esta cuenta. El sexto intento es garantizado.", "Failures on any mod count for this account. The sixth attempt is guaranteed.")}</p>
+          : tx("Suma los fallos de conversión de cualquier módulo de nivel 17 de esta cuenta. El sexto intento es garantizado.", "Failed conversions of any level 17 mod count for this account. The sixth attempt is guaranteed.")}</p>
       </div>
-      <label>{tx("Ajustar fallos actuales", "Adjust current failures")}
-        <select value={conversion.count} onChange={event => {
-          const failures = Number(event.currentTarget.value);
-          changeConversion((_, progress) => failures === progress.count ? undefined : { step: { kind: "adjust", failures } });
-        }}>
-          {Array.from({ length: GUARANTEED_MOD_CONVERSION }, (_, count) => <option value={count} key={count}>{count}</option>)}
-        </select>
-      </label>
     </div>
 
     <article className="panel mod-collection-panel">

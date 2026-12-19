@@ -3,7 +3,7 @@
 .mod-collection-stats > span { display: flex; flex-direction: column; gap: 5px; color: #91aab2; font-size: 10px; }
 .mod-collection-stats strong { color: var(--cyan); font: 700 27px "Space Grotesk", sans-serif; }
 .mod-collection-stats strong small { font-size: 13px; color: #91aab2; }
-.mod-conversion-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 20px; align-items: center; margin-top: 14px; padding: 14px 17px; }
+.mod-conversion-panel { margin-top: 14px; padding: 14px 17px; }
 .mod-conversion-progress > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .mod-conversion-progress h2 { margin: 0; color: #e2eff0; font-size: 15px; }
 .mod-conversion-progress strong { color: var(--cyan); white-space: nowrap; font: 700 20px "Space Grotesk", sans-serif; }
@@ -13,11 +13,8 @@
 .mod-conversion-panel[data-guaranteed="true"] .mod-conversion-progress strong,
 .mod-conversion-panel[data-guaranteed="true"] .mod-conversion-progress p { color: #ffdc99; }
 .mod-conversion-panel[data-guaranteed="true"] progress { accent-color: #ffdc99; }
-.mod-conversion-panel label { display: grid; gap: 5px; color: #abc5c6; font-size: 11px; }
-.mod-conversion-panel select { min-height: 40px; padding: 4px 9px; color: #e0edee; background: #081b25; border: 1px solid #344d56; border-radius: 7px; }
 @media (max-width: 600px) {
-  .mod-conversion-panel { grid-template-columns: 1fr; padding: 12px; }
-  .mod-conversion-panel label { grid-template-columns: 1fr 70px; align-items: center; }
+  .mod-conversion-panel { padding: 12px; }
 }
 .mod-collection-panel { margin-top: 14px; padding: 17px; min-width: 0; }
 .mod-piece-tabs, .mod-style-tabs { display: flex; flex-wrap: wrap; gap: 5px; }

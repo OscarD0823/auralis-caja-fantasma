@@ -225,6 +225,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.38.2", date: "18 de diciembre de 2026", title: "Conteo automático de conversiones", items: ["El contador de Brillante suma los fallos registrados al convertir módulos de nivel 17 de la cuenta."] },
   { version: "1.38.1", date: "18 de diciembre de 2026", title: "Dos opciones para registrar un Brillante", items: ["En Módulos, elige Brillante por conversión o Brillante de Caja de Honor."] },
   { version: "1.38.0", date: "18 de diciembre de 2026", title: "Conversiones a Brillante y Cajas de Honor", items: ["El contador de Módulos suma los fallos de cualquier variante de la cuenta. Tras cinco fallos, la siguiente conversión es garantizada.", "Registra un Brillante de Caja de Honor desde el selector de la variante. Se añade a su colección con el origen Caja de Honor."] },
   { version: "1.37.1", date: "13 de diciembre de 2026", title: "Puntos por personaje y módulos por cuenta", items: ["Cada personaje acumula sus propios puntos y rondas; el progreso de Caja se comparte dentro de la cuenta.", "Los módulos, niveles, intentos y Brillantes se comparten por cuenta. Se elimina el modo Equipo."] },

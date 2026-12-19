@@ -287,7 +287,9 @@ for (const restored of [
   assert.equal(restored.shinyMods.find((item) => item.id === honor.id)?.isShiny, true);
 }
 const alternateAccountId = accountIdForTrackingId(alternate.id);
-const accountAdjustment = appendModConversion([], { kind: "adjust", failures: 3 }, "manual", alternateAccountId, conversionStart);
+const accountAdjustment: typeof modified.modConversionEvents = [
+  { id: "manual", accountId: alternateAccountId, occurredAt: t3, kind: "adjust", failures: 3 },
+];
 const newFailure = appendModConversion(accountAdjustment, { kind: "failure", modId: secondId }, "another", alternateAccountId, conversionStart);
 const combined = mergePersonalSyncPayload(reset, personalSyncPayload({ ...modified, modConversionEvents: newFailure }));
 assert.equal(modConversionProgress(combined.modConversionEvents.filter((event) => event.accountId === alternateAccountId)).count, 4);

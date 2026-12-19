@@ -232,6 +232,10 @@ assert(renderedA.includes('mod-variant-card is-shiny'), 'Shared module must rend
 assert.match(renderedA.replace(/<!--.*?-->/g, ''), /Intentos fallidos<\/span><strong>4<\/strong>/, 'Shared module must render four attempts');
 assert(renderedOther.includes('mod-variant-card is-owned') && !renderedOther.includes('mod-variant-card is-shiny') && renderedOther.replace(/<!--.*?-->/g, '').includes('Nv. 8'));
 for (const rendered of [renderedA, renderedOther]) {
+  const counter = rendered.split('<div class="panel mod-conversion-panel"')[1]?.split('<article class="panel mod-collection-panel"')[0];
+  assert(counter, "The account conversion counter must render.");
+  assert.match(counter, /<progress\b/);
+  assert.doesNotMatch(counter, /<select\b/);
   const levelMenu = rendered.match(/class="mod-level-controls"><select[^>]*>(.*?)<\/select>/s)?.[1];
   assert(levelMenu, "The mod level menu must render.");
   const shinyChoices = [...levelMenu.matchAll(/<option([^>]*)>/g)]
