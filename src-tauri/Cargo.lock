@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "caja-fantasma-once-human"
-version = "1.38.3"
+version = "1.39.0"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify 0.2.5",

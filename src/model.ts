@@ -260,7 +260,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.38.3";
+export const APP_VERSION = "1.39.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
@@ -677,8 +677,8 @@ export function gameDayKey(value: string | number | Date) {
   return year && month && day ? `${year}-${month}-${day}` : "";
 }
 
-export function characterActivityHistory(records: ActivityHistoryRecord[], characterId: string, currentActionIds: ReadonlySet<string>) {
-  return records.filter((record) => record.pointCharacterId === characterId || (!record.pointCharacterId && currentActionIds.has(record.id)));
+export function characterActivityHistory(records: ActivityHistoryRecord[], characterId: string, knownActionIds: ReadonlySet<string>) {
+  return records.filter((record) => record.pointCharacterId === characterId || (!record.pointCharacterId && knownActionIds.has(record.id)));
 }
 
 export function activityHistorySummary(records: ActivityHistoryRecord[], today = new Date()) {

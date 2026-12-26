@@ -225,6 +225,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.39.0", date: "26 de diciembre de 2026", title: "Actividades de la caja en curso", items: ["Caja muestra cuántas actividades lleva la cuenta y cuántas corresponden a cada tipo. Al marcar ¡Salió la caja!, el conteo de la nueva caja empieza en cero.", "Los paneles y textos de Caja, Historial y Módulos se ajustan al ancho disponible."] },
   { version: "1.38.2", date: "18 de diciembre de 2026", title: "Conteo automático de conversiones", items: ["El contador de Brillante suma los fallos registrados al convertir módulos de nivel 17 de la cuenta."] },
   { version: "1.38.1", date: "18 de diciembre de 2026", title: "Dos opciones para registrar un Brillante", items: ["En Módulos, elige Brillante por conversión o Brillante de Caja de Honor."] },
   { version: "1.38.0", date: "18 de diciembre de 2026", title: "Conversiones a Brillante y Cajas de Honor", items: ["El contador de Módulos suma los fallos de cualquier variante de la cuenta. Tras cinco fallos, la siguiente conversión es garantizada.", "Registra un Brillante de Caja de Honor desde el selector de la variante. Se añade a su colección con el origen Caja de Honor."] },
@@ -1018,6 +1019,9 @@ export default function App() {
   const activeAccountMods = useMemo(() => modsForAccount(state.shinyMods, activeAccount.id), [activeAccount.id, state.shinyMods]);
   const activeModConversions = useMemo(() => state.modConversionEvents.filter(event => event.accountId === activeAccount.id), [activeAccount.id, state.modConversionEvents]);
   const activeAccountActions = useMemo(() => actionsForCharacter(state.actions, trackingId), [state.actions, trackingId]);
+  const crateActivityCounts = useMemo(() => new Map(buildPointRoundBreakdown(activeAccountActions).map(
+    ({ visionId, activityId, count }) => [`${visionId ?? "pro"}:${activityId}`, count],
+  )), [activeAccountActions]);
   const currentActions = useMemo(() => actionsForPointCharacter(state.actions, activeCharacter), [state.actions, activeCharacter]);
   const currentPoints = useMemo(() => currentActions.reduce((sum, action) => sum + action.points, 0), [currentActions]);
   const currentClaims = currentActions.length;
@@ -1031,14 +1035,24 @@ export default function App() {
   const localizedHistory = useMemo(() => state.activityHistory.map((record) => ({
     ...record, ...localizedActivityRecord(record, state.catalog, language),
   })), [language, state.activityHistory, state.catalog]);
-  const currentActionIds = useMemo(() => new Set(currentActions.map((action) => action.id)), [currentActions]);
+  const characterHistoryActionIds = useMemo(() => {
+    const ids = new Set(currentActions.map((action) => action.id));
+    // An old reward without a character remains identifiable through its account's closed crate.
+    if (activeCharacter.id === trackingId) {
+      for (const box of state.boxes) {
+        if ((box.characterId ?? DEFAULT_CHARACTER_ID) !== trackingId) continue;
+        for (const id of box.actionIds ?? []) ids.add(id);
+      }
+    }
+    return ids;
+  }, [activeCharacter.id, currentActions, state.boxes, trackingId]);
   const characterSummary = useMemo(() => activityHistorySummaryForGameDay(
-    characterActivityHistory(localizedHistory, activeCharacter.id, currentActionIds), todayKey,
-  ), [localizedHistory, todayKey, activeCharacter.id, currentActionIds]);
+    characterActivityHistory(localizedHistory, activeCharacter.id, characterHistoryActionIds), todayKey,
+  ), [localizedHistory, todayKey, activeCharacter.id, characterHistoryActionIds]);
   const allActivitySummary = useMemo(() => showAllActivity
     ? activityHistorySummaryForGameDay(localizedHistory, todayKey) : undefined, [showAllActivity, localizedHistory, todayKey]);
   const activitySummary = allActivitySummary ?? characterSummary;
-  const activityCount = (activity: Activity, vision?: Vision) => characterSummary.ranking.find((item) => item.key === `${vision?.id ?? "pro"}:${activity.id}`) ?? { todayCount: 0, count: 0 };
+  const historyActivityCounts = useMemo(() => new Map(characterSummary.ranking.map((item) => [item.key, item])), [characterSummary]);
   const breakdown = useMemo(() => buildBreakdown(currentActions.map((record) => ({
     ...record, ...localizedActivityRecord(record, state.catalog, language),
   }))), [currentActions, language, state.catalog]);
@@ -2312,7 +2326,16 @@ export default function App() {
                   <span className="eyebrow"><Sparkles size={14} /> {tx("PUNTOS DEL PERSONAJE", "CHARACTER POINTS")}</span>
                   <h2>{currentPoints}<small> {tx("puntos", "points")}</small></h2>
                   <p>{activeCharacter.name} · {currentClaims} {tx("recompensas reclamadas", "claimed rewards")}</p>
-                  <p><strong>{tx("Progreso de la caja de la cuenta", "Account crate progress")}: {activeAccountPoints} / {target} {tx("puntos", "points")}</strong></p>
+                  <dl className="crate-attempt-summary">
+                    <div>
+                      <dt>{tx("Puntos de la caja", "Crate points")}</dt>
+                      <dd>{activeAccountPoints} <small>/ {target}</small></dd>
+                    </div>
+                    <div className="crate-attempt-activities">
+                      <dt>{tx("Actividades de esta caja", "Activities for this crate")}</dt>
+                      <dd aria-live="polite">{activeAccountActions.length}</dd>
+                    </div>
+                  </dl>
                   <RewardProgressBar value={activeAccountPoints} target={target} label={tx("Progreso compartido de la caja", "Shared crate progress")} />
                   <div className="hero-actions">
                     <button type="button" className="primary" disabled={activeAccountActions.length === 0} onClick={() => markBox("normal")}><Box size={19} /> {tx("¡Salió la caja!", "The crate dropped!")}</button>
@@ -2333,20 +2356,25 @@ export default function App() {
             </div>
 
 
-            <ActivityMapBoard activities={state.catalog.proActivities} vision={selectedVision} language={language} onViewVision={() => setTab("vision")} renderActivity={(activity, vision, crateLabel) => <ActivityCard
-                key={`${currentPointRoundKey}:${vision?.id ?? "map"}:${activity.id}`}
+            <ActivityMapBoard activities={state.catalog.proActivities} vision={selectedVision} language={language} onViewVision={() => setTab("vision")} renderActivity={(activity, vision, crateLabel) => {
+              const key = `${vision?.id ?? "pro"}:${activity.id}`;
+              const history = historyActivityCounts.get(key);
+              return <ActivityCard
+                key={`${currentPointRoundKey}:${key}`}
                 language={language}
                 activity={activity}
                 crateLabel={crateLabel}
                 phaseNames={activityPhaseNames(activity, state.catalog.proActivities, language)}
                 disabled={vision !== undefined && !vision.enabled}
                 currentCount={roundActivityActions(activity.id, vision?.id).length}
-                dailyCount={activityCount(activity, vision).todayCount}
-                totalCount={activityCount(activity, vision).count}
+                crateCount={crateActivityCounts.get(key) ?? 0}
+                dailyCount={history?.todayCount ?? 0}
+                totalCount={history?.count ?? 0}
                 onAdd={(count, phase) => addActivity(activity, vision, phase, count)}
                 onRemove={() => removeLastActivity(activity.id, vision?.id)}
                 onClear={() => clearActivityFromRound(activity, vision)}
-              />} />
+              />;
+            }} />
 
             {IS_WEB && <BrowserOverlayControls controller={browserOverlay} language={language} pwa={pwa} installer={windowsInstaller} />}
             {IS_WEB && <WebInstallNotice pwa={pwa} language={language} />}
@@ -2728,7 +2756,20 @@ function VisionAtmosphere({ visionId, active }: { visionId?: string; active: boo
   </div>;
 }
 
-function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCount, totalCount, language, disabled = false, onAdd, onRemove, onClear }: { activity: Activity; crateLabel?: string; phaseNames?: string[]; currentCount: number; dailyCount: number; totalCount: number; language: UiLanguage; disabled?: boolean; onAdd: (count: number, phase?: RewardPhase) => void; onRemove: () => void; onClear: () => void }) {
+function ActivityCard({ activity, crateLabel, phaseNames, currentCount, crateCount, dailyCount, totalCount, language, disabled = false, onAdd, onRemove, onClear }: {
+  activity: Activity;
+  crateLabel?: string;
+  phaseNames?: string[];
+  currentCount: number;
+  crateCount: number;
+  dailyCount: number;
+  totalCount: number;
+  language: UiLanguage;
+  disabled?: boolean;
+  onAdd: (count: number, phase?: RewardPhase) => void;
+  onRemove: () => void;
+  onClear: () => void;
+}) {
   const english = language !== "es";
   const name = activityName(activity, language);
   const inactive = disabled || !activity.enabled || activity.points <= 0;
@@ -2742,6 +2783,12 @@ function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCou
   const clearing = quantity === 0;
   const canAdd = !inactive && !invalid && !clearing;
   const hasDraft = draft !== undefined;
+  const quantityMessage = invalid
+    ? `${translate(language, "Entero de", "Whole number from")} 0 ${translate(language, "a", "to")} ${MAX_REWARD_QUANTITY}`
+    : clearing ? translate(language, "Poner en 0 esta actividad de la ronda", "Reset this activity for the current round")
+    : typeof quantity === "number" && canAdd
+      ? `${translate(language, "Ronda", "Round")} ${currentCount} · ${activity.phaseCount ? translate(language, "Elige la fase", "Choose the phase") : `+${pointsLabel(activity.points * quantity, language)}`}`
+      : undefined;
   const setDraft = useCallback((value?: string) => {
     draftRef.current = value;
     renderDraft(value);
@@ -2781,6 +2828,11 @@ function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCou
     if (event.button === 0 && draftRef.current !== undefined) event.preventDefault();
   };
   const counts = <div className="activity-counts">
+    <dl className="activity-tallies">
+      <div className="activity-crate-tally"><dt>{translate(language, "Esta caja", "This crate")}</dt><dd>{crateCount}</dd></div>
+      <div><dt>{translate(language, "Hoy", "Today")}</dt><dd>{dailyCount}</dd></div>
+      <div><dt>{translate(language, "Histórico", "All time")}</dt><dd>{totalCount}</dd></div>
+    </dl>
     <div className="activity-counter">
       <button type="button" aria-label={`${clearing ? translate(language, "Poner en 0", "Reset") : translate(language, "Quitar una de", "Remove one")} ${name}`}
         disabled={currentCount === 0} onPointerDown={keepDraftForButton} onClick={() => {
@@ -2788,7 +2840,7 @@ function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCou
           else { setDraft(undefined); onRemove(); inputRef.current?.blur(); }
         }}><Minus size={15} /></button>
       <input ref={inputRef} className="activity-quantity" type="text" inputMode="numeric" autoComplete="off" disabled={inactive}
-        value={draft ?? String(currentCount)} placeholder={String(currentCount)} data-editing={quantity !== undefined} aria-invalid={invalid} aria-describedby={quantityHint}
+        value={draft ?? String(currentCount)} placeholder={String(currentCount)} data-editing={quantity !== undefined} aria-invalid={invalid} aria-describedby={quantityMessage ? quantityHint : undefined}
         aria-label={`${english ? "Quantity for" : "Cantidad de"} ${name}`}
         onFocus={() => setDraft(draftRef.current ?? "")}
         onChange={(event) => setDraft(event.currentTarget.value)}
@@ -2804,13 +2856,7 @@ function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCou
         }} />
       {!activity.phaseCount && !crateLabel && <button type="button" aria-label={addLabel} disabled={!canAdd} onPointerDown={keepDraftForButton} onClick={() => commitQuantity(false)}><Plus size={19} /></button>}
     </div>
-    <small id={quantityHint} className={invalid ? "activity-quantity-error" : undefined} aria-live={hasDraft ? "polite" : undefined}>
-      {invalid ? `${translate(language, "Entero de", "Whole number from")} 0 ${translate(language, "a", "to")} ${MAX_REWARD_QUANTITY}`
-        : clearing ? translate(language, "Poner en 0 esta actividad de la ronda", "Reset this activity for the current round")
-        : quantity !== undefined && canAdd
-          ? `${translate(language, "Ronda", "Round")} ${currentCount} · ${activity.phaseCount ? translate(language, "Elige la fase", "Choose the phase") : `+${pointsLabel(activity.points * (quantity ?? 1), language)}`}`
-          : <>{translate(language, "Hoy", "Today")}&nbsp;{dailyCount} · {translate(language, "Histórico", "All time")}&nbsp;{totalCount}</>}
-    </small>
+    {quantityMessage && <small id={quantityHint} className={`activity-quantity-hint${invalid ? " activity-quantity-error" : ""}`} aria-live="polite">{quantityMessage}</small>}
   </div>;
   if (crateLabel) {
     return <div className="prime-war-crate" title={activity.note} onBlur={onCardBlur}>
@@ -2823,7 +2869,7 @@ function ActivityCard({ activity, crateLabel, phaseNames, currentCount, dailyCou
   return (
     <article className={`activity-card ${activity.phaseCount ? "phase-activity-card" : ""} ${inactive ? "disabled" : ""}`} title={activity.note} onBlur={onCardBlur}>
       <div className="activity-points"><strong>{activity.phaseCount ? "1–3" : activity.points > 0 ? activity.points : "?"}</strong><small>PTS</small></div>
-      <div className="activity-copy"><strong title={activity.names?.en}>{name}</strong><span>{activity.note ?? (english ? "Claimed reward" : "Recompensa reclamada")}</span></div>
+      <div className="activity-copy"><strong title={activity.names?.en}>{name}</strong>{activity.note && <span>{activity.note}</span>}</div>
       {activity.phaseCount && <div className="activity-phases" role="group" aria-label={`${name} · ${english ? "Highest phase reached" : "Fase más alta alcanzada"}`}>
         {REWARD_PHASES.map((phase) => <button key={phase} className="activity-reward-button" type="button" disabled={!canAdd} onPointerDown={keepDraftForButton} onClick={() => commitQuantity(false, phase)}>
           <span>{translate(language, "Fase", "Phase")} {phase}</span>{phaseNames?.[phase - 1] && <span className="phase-boss-name">{phaseNames[phase - 1]}</span>}<strong>+{phase * (canAdd ? quantity ?? 1 : 1)}</strong>
