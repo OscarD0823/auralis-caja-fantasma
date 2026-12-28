@@ -10,6 +10,7 @@ import {
   Activity as ActivityIcon,
   BarChart3,
   Box,
+  CalendarClock,
   Check,
   CircleHelp,
   ChevronRight,
@@ -101,6 +102,7 @@ import {
   formatCompactDuration,
   formatDuration,
   gameDayKey,
+  nextWeeklyResetAt,
   accountIdForTrackingId,
   overlayVisionName,
   parseManualBaseline,
@@ -225,6 +227,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.40.0", date: "28 de diciembre de 2026", title: "Reinicio semanal", items: ["Un contador junto al reloj de la rueda muestra cuánto falta para el próximo lunes a las 8:00 a. m., hora de Colombia."] },
   { version: "1.39.0", date: "26 de diciembre de 2026", title: "Actividades de la caja en curso", items: ["Caja muestra cuántas actividades lleva la cuenta y cuántas corresponden a cada tipo. Al marcar ¡Salió la caja!, el conteo de la nueva caja empieza en cero.", "Los paneles y textos de Caja, Historial y Módulos se ajustan al ancho disponible."] },
   { version: "1.38.2", date: "18 de diciembre de 2026", title: "Conteo automático de conversiones", items: ["El contador de Brillante suma los fallos registrados al convertir módulos de nivel 17 de la cuenta."] },
   { version: "1.38.1", date: "18 de diciembre de 2026", title: "Dos opciones para registrar un Brillante", items: ["En Módulos, elige Brillante por conversión o Brillante de Caja de Honor."] },
@@ -1031,6 +1034,7 @@ export default function App() {
   const visiblePointRounds = useMemo(() => state.pointRounds.filter((record) => record.trackingMode === "solo" && (record.pointCharacterId ? record.pointCharacterId === activeCharacter.id : activeCharacter.id === trackingId && (record.characterId ?? DEFAULT_CHARACTER_ID) === trackingId)), [trackingId, activeCharacter.id, state.pointRounds]);
   const savedPointRoundTotal = useMemo(() => visiblePointRounds.reduce((sum, record) => sum + record.points, 0), [visiblePointRounds]);
   const todayKey = gameDayKey(now);
+  const weeklyResetAt = useMemo(() => nextWeeklyResetAt(todayKey), [todayKey]);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const localizedHistory = useMemo(() => state.activityHistory.map((record) => ({
     ...record, ...localizedActivityRecord(record, state.catalog, language),
@@ -2300,6 +2304,14 @@ export default function App() {
               <Zap size={15} />
               <div><small>{whale.departing ? tx("Ballena retirándose", "Whale departing") : whale.visible ? tx("Ballena · termina en", "Whale · ends in") : tx("Próxima ballena", "Next whale")}</small>{whale.visible && (state.settings.overlayWhaleCounterStyle === "beam" || !state.settings.overlayWhaleShowTime) ? <span className="whale-chip-beam" role="progressbar" aria-label={tx("Tiempo restante de Ballena", "Whale remaining time")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((1 - whale.progress) * 100)}><i style={{ width: `${(1 - whale.progress) * 100}%` }} /></span> : <strong>{state.settings.overlayWhaleCounterStyle === "compact" ? formatCompactDuration(whale.visible ? whale.remainingMs : whaleNextMs) : formatDuration(whale.visible ? whale.remainingMs : whaleNextMs)}</strong>}</div>
             </div>}
+            <div className="phase-chip weekly-reset-chip">
+              <CalendarClock size={17} aria-hidden="true" />
+              <div>
+                <small id="weekly-reset-label">{tx("Reinicio semanal", "Weekly reset")}</small>
+                <strong role="timer" aria-live="off" aria-labelledby="weekly-reset-label" aria-describedby="weekly-reset-schedule">{formatDuration(weeklyResetAt - now)}</strong>
+                <small id="weekly-reset-schedule">{tx("Lunes · 8:00 a. m. de Colombia", "Mondays · 8:00 a.m. in Colombia")}</small>
+              </div>
+            </div>
             <label className="topbar-language" aria-label={tx("Idioma de la aplicación", "Application language")}>
               <Languages size={15} aria-hidden="true" />
               <select value={state.settings.uiLanguageMode === "auto" ? "auto" : language} onChange={(event) => { const automatic = event.target.value === "auto"; commitState(current => ({ ...current, settings: { ...current.settings, uiLanguageMode: automatic ? "auto" : "manual", uiLanguage: automatic ? detectUiLanguage() : event.target.value as UiLanguage } })); }}><option value="auto">Auto · {language.toUpperCase()}</option>{UI_LANGUAGES.map((item) => <option key={item.code} value={item.code}>{item.short}</option>)}</select>

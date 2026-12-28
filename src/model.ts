@@ -260,7 +260,7 @@ export type CountdownTransitionSnapshot = {
   progress: number;
 };
 
-export const APP_VERSION = "1.39.0";
+export const APP_VERSION = "1.40.0";
 export const AUTHOR = "OscarD0823";
 export const AUTHOR_PROFILE_URL = `https://github.com/${AUTHOR}`;
 export const DEFAULT_CHARACTER_ID = "character-main";
@@ -675,6 +675,13 @@ export function gameDayKey(value: string | number | Date) {
   const month = part("month");
   const day = part("day");
   return year && month && day ? `${year}-${month}-${day}` : "";
+}
+
+export function nextWeeklyResetAt(dayKey: string) {
+  const resetHour = String(GAME_DAY_RESET_HOUR).padStart(2, "0");
+  const resetAt = new Date(`${dayKey}T${resetHour}:00:00-05:00`);
+  const daysUntilMonday = 7 - (resetAt.getUTCDay() + 6) % 7;
+  return resetAt.setUTCDate(resetAt.getUTCDate() + daysUntilMonday);
 }
 
 export function characterActivityHistory(records: ActivityHistoryRecord[], characterId: string, knownActionIds: ReadonlySet<string>) {
