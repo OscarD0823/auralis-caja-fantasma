@@ -16,7 +16,7 @@ Las descargas llevan a la **última versión publicada**, no a versiones en prep
 
 **¿Tienes una versión anterior a 1.25.0?** En Windows, descarga el instalador y ejecútalo sobre tu copia actual para conservar el progreso. Este paso se hace una vez. En Android, exporta el respaldo desde la anterior e impórtalo en la nueva. [Guía de actualización](https://oscard0823.github.io/auralis-caja-fantasma/actualizar.html)
 
-**1.40.0 · Reinicio semanal.** El nuevo contador muestra cuánto falta para el próximo lunes a las 8:00 a. m., hora de Colombia. [Qué cambió](docs/versiones/NOTAS-VERSION-1.40.0.md) · [Historial de versiones](docs/versiones/).
+**1.40.1 · Reinicio caja semanal.** El contador muestra el tiempo restante junto al reloj de la rueda. [Qué cambió](docs/versiones/NOTAS-VERSION-1.40.1.md) · [Historial de versiones](docs/versiones/).
 
 ## Empieza en un minuto
 

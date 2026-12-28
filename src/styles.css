@@ -154,7 +154,6 @@ main { height: 100vh; min-width: 0; overflow-y: auto; scrollbar-color: #26515a t
 .weekly-reset-chip > div { min-width: 0; overflow-wrap: anywhere; }
 .topbar .weekly-reset-chip small { font-size: 9px; line-height: 1.35; }
 .topbar .weekly-reset-chip strong { color: var(--cyan-bright); line-height: 1.2; font-variant-numeric: tabular-nums; }
-.topbar .weekly-reset-chip small:last-child { margin-top: 3px; color: #b4cbcf; letter-spacing: normal; text-transform: none; }
 @media (max-width: 620px) { .topbar .weekly-reset-chip { flex: 1 1 132px; } }
 .topbar-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 .topbar-language { height: 42px; padding: 5px; border: 1px solid rgba(107, 183, 187, .18); border-radius: 12px; display: flex; align-items: center; gap: 3px; color: #719097; background: rgba(3, 17, 25, .66); backdrop-filter: blur(12px); }

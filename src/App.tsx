@@ -227,6 +227,7 @@ const POINTER_NAMES: Record<PointerShape, [spanish: string, english: string]> = 
 };
 
 const CHANGELOG = [
+  { version: "1.40.1", date: "28 de diciembre de 2026", title: "Reinicio caja semanal", items: ["El contador junto al reloj de la rueda muestra su nuevo título y el tiempo restante."] },
   { version: "1.40.0", date: "28 de diciembre de 2026", title: "Reinicio semanal", items: ["Un contador junto al reloj de la rueda muestra cuánto falta para el próximo lunes a las 8:00 a. m., hora de Colombia."] },
   { version: "1.39.0", date: "26 de diciembre de 2026", title: "Actividades de la caja en curso", items: ["Caja muestra cuántas actividades lleva la cuenta y cuántas corresponden a cada tipo. Al marcar ¡Salió la caja!, el conteo de la nueva caja empieza en cero.", "Los paneles y textos de Caja, Historial y Módulos se ajustan al ancho disponible."] },
   { version: "1.38.2", date: "18 de diciembre de 2026", title: "Conteo automático de conversiones", items: ["El contador de Brillante suma los fallos registrados al convertir módulos de nivel 17 de la cuenta."] },
@@ -2307,9 +2308,8 @@ export default function App() {
             <div className="phase-chip weekly-reset-chip">
               <CalendarClock size={17} aria-hidden="true" />
               <div>
-                <small id="weekly-reset-label">{tx("Reinicio semanal", "Weekly reset")}</small>
-                <strong role="timer" aria-live="off" aria-labelledby="weekly-reset-label" aria-describedby="weekly-reset-schedule">{formatDuration(weeklyResetAt - now)}</strong>
-                <small id="weekly-reset-schedule">{tx("Lunes · 8:00 a. m. de Colombia", "Mondays · 8:00 a.m. in Colombia")}</small>
+                <small id="weekly-reset-label">{tx("Reinicio caja semanal", "Weekly crate reset")}</small>
+                <strong role="timer" aria-live="off" aria-labelledby="weekly-reset-label">{formatDuration(weeklyResetAt - now)}</strong>
               </div>
             </div>
             <label className="topbar-language" aria-label={tx("Idioma de la aplicación", "Application language")}>
